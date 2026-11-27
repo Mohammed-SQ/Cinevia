@@ -298,4 +298,26 @@ export function useKeys(k: Keys) {
     onMount(() => onCleanup(onGlobal(document, 'keydown', onKey)))
     // Any key up ends a hold: a repeat that comes without its first press then starts with the plain step (PB2-12).
     onMount(() => onCleanup(onGlobal(document, 'keyup', () => k.releaseStep())))
+// CINEVIA: Samsung remote input diagnostic
+onMount(() => {
+    const probe = document.createElement('div')
+    probe.style.cssText =
+        'position:fixed;top:20px;left:20px;' +
+        'z-index:99999;background:#000;color:#0f0;' +
+        'padding:12px;pointer-events:none;'
+    probe.textContent = 'Remote test ready'
+    document.body.appendChild(probe)
+
+    const onMove = (e: MouseEvent) => {
+        probe.textContent =
+            `Mouse: X=${e.clientX} Y=${e.clientY}`
+    }
+
+    document.addEventListener('mousemove', onMove)
+
+    onCleanup(() => {
+        document.removeEventListener('mousemove', onMove)
+        probe.remove()
+    })
+})
 }
