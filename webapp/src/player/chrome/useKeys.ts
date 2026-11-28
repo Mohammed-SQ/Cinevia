@@ -313,10 +313,10 @@ onMount(() => {
             `Mouse: X=${e.clientX} Y=${e.clientY}`
     }
 
-    document.addEventListener('mousemove', onMove)
+    const offMove = onGlobal(document, 'mousemove', onMove)
 
     onCleanup(() => {
-        document.removeEventListener('mousemove', onMove)
+        offMove()
         probe.remove()
     })
 })
