@@ -1,4 +1,4 @@
-name: Web player
+name: CINEVIA Web player
 
 # The web player in webapp/ (SolidJS, private/WEBAPP-PLAN.md), which is web.tmplayer.org. Every change builds it and runs the end to end tests in Chromium and WebKit
 # (the iPhone's engine). Nothing deploys by itself: a deploy is a manual run (Actions, Web player,
@@ -6,7 +6,7 @@ name: Web player
 # Pages keeps every earlier deployment, so the earlier build stays one Rollback away.
 on:
   pull_request:
-    branches: [main]
+    branches: [samsung-remote-fix]
     paths:
       - "webapp/**"
       - "core/**"
@@ -16,7 +16,7 @@ on:
       deploy:
         description: "Deploy to Cloudflare Pages after the tests pass"
         type: choice
-        options: [none, preview, production]
+        options: [none, production]
         default: none
 
 concurrency:
@@ -167,7 +167,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: web-${{ inputs.deploy }}
-      url: ${{ inputs.deploy == 'production' && 'https://web.tmplayer.org' || 'https://solid-preview.tmplayer-webapp.pages.dev' }}
+      url: https://cinevia-9w2.pages.dev
 
     steps:
       # webapp/functions (the /tmdb poster proxy) ships with the site: wrangler finds it beside
@@ -202,8 +202,8 @@ jobs:
           set -o pipefail
           ls -la functions/tmdb
           npx --yes wrangler@4.149.0 pages deploy dist \
-            --project-name=tmplayer-webapp \
-            --branch=${{ inputs.deploy == 'production' && 'main' || 'solid-preview' }} \
+            --project-name=cinevia \
+            --branch=main \
             --commit-hash=${{ github.sha }} \
             --commit-message="Web player ${{ github.ref_name }}" | tee "$RUNNER_TEMP/deploy.log"
 
@@ -211,7 +211,7 @@ jobs:
       # index.html: fail here instead. The proxy answers JSON (503 "no key" without the secret).
       - name: The poster proxy and the TV page answer
         run: |
-          url=$(grep -oE 'https://[0-9a-f]+\.tmplayer-webapp\.pages\.dev' "$RUNNER_TEMP/deploy.log" | head -1)
+          url=$(grep -oE 'https://[0-9a-f]+\.cinevia-9w2\.pages\.dev' "$RUNNER_TEMP/deploy.log" | head -1)
           # A fresh deployment can take a few seconds to answer with its Functions (the first
           # check once ran 0.7 s after the deploy and failed on a good build): try 5 times, 5 s apart.
           for try in 1 2 3 4 5; do
