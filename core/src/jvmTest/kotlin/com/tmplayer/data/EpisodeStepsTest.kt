@@ -96,6 +96,23 @@ class EpisodeStepsTest {
     }
 
     @Test
+    fun `Arabic caption seasons drive player previous and next steps`() {
+        val firstSeason = video("FT EP 01 BD-FHD.mp4", "الحلقة 1 الموسم 1 | Fairy Tail")
+        val secondSeason = video("FT2014 EP 01 BD-FHD.mp4", "الحلقة 1 الموسم 2 | Fairy Tail")
+        val items = listOf(firstSeason, secondSeason)
+
+        val first = EpisodeNeighbours.around(firstSeason, items)
+        assertEquals(secondSeason.id, first.next?.id)
+        assertEquals("S02E01", first.nextTag?.code)
+        assertEquals(1, first.current?.season)
+
+        val second = EpisodeNeighbours.around(secondSeason, items)
+        assertEquals(firstSeason.id, second.previous?.id)
+        assertEquals("S01E01", second.previousTag?.code)
+        assertEquals(2, second.current?.season)
+    }
+
+    @Test
     fun `nothing before the first episode and nothing after the last`() {
         val items = listOf(video("Show S01E01 720p.mkv"), video("Show S01E02 720p.mkv"))
         val first = EpisodeNeighbours.around(items[0], items)

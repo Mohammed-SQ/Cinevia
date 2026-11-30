@@ -112,6 +112,7 @@ data class MetaQuery(
             val name = fileName.replace(FORCED, " ")
             // The words' own link, only where nothing stronger (a `{tmdb-123}`, the viewer's pick) was said.
             val parsed = MediaName.parse(name, caption?.replace(FORCED, " "))
+            if (parsed.captionConflict && forced == null) return null
             val read = if (forced == null) MetaLinks.read(fileName, caption) else MetaLinks.Found()
             // A film's link on a file that names an episode is somebody else's title: not taken.
             val link = if (read.tmdbId != null && !read.show && parsed.isSeries) MetaLinks.Found() else read

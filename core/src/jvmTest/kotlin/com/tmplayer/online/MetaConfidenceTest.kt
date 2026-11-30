@@ -47,4 +47,27 @@ class MetaConfidenceTest {
         assertEquals(MatchBasis.TitleAndYear, MetaConfidence.basis(name("Harbour Notes 2023 S02E03.mkv"), show))
         assertNull(MetaConfidence.basis(name("Harbour Notes 720p.mkv"), show))
     }
+
+    @Test
+    fun `Arabic caption seasons and years reach the TMDB query`() {
+        val query = MetaQuery.of("FT2014 EP 01 BD-FHD.mp4", "الحلقة 1 الموسم 2 | Fairy Tail")!!
+        assertEquals("Fairy Tail", query.title)
+        assertEquals(2014, query.year)
+        assertEquals(2, query.season)
+        assertEquals(1, query.episode)
+        assertEquals(MetaKind.Show, query.kind)
+    }
+
+    @Test
+    fun `a conflicting numbered caption is not sent to TMDB`() {
+        assertNull(MetaQuery.of("FT EP 01.mp4", "Episode 9 Season 2 | Fairy Tail"))
+    }
+
+    @Test
+    fun `an explicit TMDB id remains authoritative over a conflicting caption`() {
+        val query = MetaQuery.of("FT S01E01 {tmdb-123}.mp4", "Episode 9 Season 2 | Fairy Tail")!!
+        assertEquals(123, query.tmdbId)
+        assertEquals(1, query.season)
+        assertEquals(1, query.episode)
+    }
 }

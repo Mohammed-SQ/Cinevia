@@ -225,6 +225,60 @@ class SeriesShelfTest {
     }
 
     @Test
+    fun `Arabic seasons separate same-numbered episodes and keep real quality copies`() {
+        val items = listOf(
+            video("FT EP 01 720p.mp4", "الحلقة 1 الموسم 1 | Fairy Tail", date = 10, size = 350),
+            video("FT EP 01 1080p.mp4", "الحلقة 1 الموسم 1 | Fairy Tail", date = 11, size = 700),
+            video("FT EP 02 BD-FHD.mp4", "الحلقة 2 الموسم 1 | Fairy Tail", date = 12),
+            video("FT2014 EP 01 BD-FHD.mp4", "الحلقة 1 الموسم 2 | Fairy Tail", date = 13),
+            video("FT2014 EP 02 BD-FHD.mp4", "الحلقة 2 الموسم 2 | Fairy Tail", date = 14),
+        )
+        val entries = SeriesShelf.arrange(items)
+        val series = shows(entries).single()
+
+        assertEquals("Fairy Tail", series.title)
+        assertEquals(listOf(1, 2), series.seasons.map { it.number })
+        assertEquals(listOf("S01E01", "S01E02", "S02E01", "S02E02"), series.episodes.map { it.code })
+        assertEquals(2, series.episodes.first().copies.size)
+        assertEquals(1, series.episodes[2].copies.size)
+        assertEquals(2014, SeriesShelf.episodeOf(series.episodes[2].item).year)
+
+        val watchedSeasonOne = series.episodes.take(2).flatMap { it.copies }.mapTo(HashSet()) { it.id }
+        val progress = SeriesShelf.progress(series, { it.id in watchedSeasonOne }, { 0f })
+        assertEquals("S02E01", progress.next?.code)
+    }
+
+    @Test
+    fun `different shows with the same initials remain separate`() {
+        val items = listOf(
+            video("FT EP 01.mp4", "Episode 1 Season 1 | Fairy Tail"),
+            video("FT EP 02.mp4", "Episode 2 Season 1 | Fairy Tail"),
+            video("FT EP 01.mp4", "Episode 1 Season 1 | Future Time"),
+            video("FT EP 02.mp4", "Episode 2 Season 1 | Future Time"),
+        )
+        val series = shows(SeriesShelf.arrange(items))
+
+        assertEquals(setOf("Fairy Tail", "Future Time"), series.map { it.title }.toSet())
+        assertEquals(2, series.size)
+        assertTrue(series.all { it.episodeCount == 2 })
+    }
+
+    @Test
+    fun `a caption with a conflicting episode does not join an established show`() {
+        val items = listOf(
+            video("Fairy.Tail.S01E01.mkv", "Episode 1 Season 1 | Fairy Tail"),
+            video("Fairy.Tail.S01E02.mkv", "Episode 2 Season 1 | Fairy Tail"),
+            video("Fairy.Tail.EP01.mkv", "الحلقة 9 الموسم 2 | Fairy Tail"),
+        )
+        val entries = SeriesShelf.arrange(items)
+        val series = shows(entries).single()
+
+        assertEquals(listOf("S01E01", "S01E02"), series.episodes.map { it.code })
+        assertTrue(files(entries).contains("Fairy.Tail.EP01.mkv"))
+        assertFalse(series.episodes.any { episode -> episode.copies.any { it.fileName == "Fairy.Tail.EP01.mkv" } })
+    }
+
+    @Test
     fun `a bare E number without an established show stays a file, and one word never joins`() {
         val items = listOf(
             video("Harbour E05.mkv"),
