@@ -32,7 +32,6 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
-    environment: web-build
 
     steps:
       - uses: actions/checkout@v7
@@ -79,11 +78,46 @@ jobs:
       - name: Player, stream, UI, sync, Telegram and TV unit tests
         run: pnpm -C webapp test:player && pnpm -C webapp test:stream && pnpm -C webapp test:ui && pnpm -C webapp test:sync && pnpm -C webapp test:tg && pnpm -C webapp test:tv && pnpm -C webapp test:src
 
-      # The Telegram id and hash end up in the page's script, exactly as they are in the APK, so
-      # only a push or a manual run gets them; a pull request stops at the type check (a release
-      # build refuses to run without them, vite.config.ts).
+      - name: Upload the rules
+        uses: actions/upload-artifact@v7
+        with:
+          name: webapp-rules
+          path: webapp/src/rules/core
+          retention-days: 3
+          if-no-files-found: error
+
+  production-build:
+    name: Credentialed web and TV builds
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/samsung-remote-fix'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: web-build
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: webapp/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: webapp/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm -C webapp install --frozen-lockfile
+
+      - name: Download the rules
+        uses: actions/download-artifact@v8
+        with:
+          name: webapp-rules
+          path: webapp/src/rules/core
+
+      # Only this trusted-branch job receives the web-build environment secrets.
       - name: Build
-        if: github.event_name != 'pull_request'
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
@@ -101,16 +135,7 @@ jobs:
           webapp/libav/sources.sh webapp/dist/libav/sources
           echo "First load, gzip: $(cat webapp/dist/assets/index-*.js webapp/dist/assets/store-*.js webapp/dist/assets/rolldown-runtime-*.js | gzip -9 | wc -c) bytes of JS" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload the rules
-        uses: actions/upload-artifact@v7
-        with:
-          name: webapp-rules
-          path: webapp/src/rules/core
-          retention-days: 3
-          if-no-files-found: error
-
       - name: Upload the site
-        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: webapp-dist
@@ -165,7 +190,7 @@ jobs:
 
   deploy:
     name: Deploy to Cloudflare Pages
-    needs: [build, e2e]
+    needs: [build, production-build, e2e]
     if: github.event_name == 'workflow_dispatch' && inputs.deploy != 'none'
     runs-on: ubuntu-latest
     environment:
