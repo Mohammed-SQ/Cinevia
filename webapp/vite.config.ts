@@ -243,7 +243,7 @@ function offlineShell(): Plugin {
         name: 'tmplayer-offline-shell',
         apply: 'build',
         configResolved: (config) => void (outDir = resolve(config.root, config.build.outDir)),
-        closeBundle() {
+        writeBundle() {
             const sw = join(outDir, 'sw.js')
             const assets = readdirSync(join(outDir, 'assets')).filter((f) => !NOT_IN_SHELL.test(f)).sort()
             const shell = ['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/licenses.txt', ...assets.map((f) => `/assets/${f}`)]
