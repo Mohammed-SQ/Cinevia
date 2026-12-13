@@ -13,6 +13,7 @@ it publishes, change this file in the same commit.
 | Workflow file | Runs when | What it does | Publishes or deploys | Run by hand |
 | --- | --- | --- | --- | --- |
 | `android-check.yml` | pull request touching the build, manual, nightly | Unit tests of core, ui, app; debug APKs | Nothing (14 day artifacts) | `gh workflow run android-check.yml` |
+| `core-check.yml` | pull request touching `core/` or build files, manual | Full `:core:jvmTest` on GitHub-hosted Ubuntu 24.04 with JDK 21; retains test reports and logs | Nothing (14 day artifacts) | `gh workflow run core-check.yml` |
 | `desktop-check.yml` | pull request touching the build, manual, nightly | Packages the desktop app on Linux and Windows and self-tests it (macOS: manual and nightly only) | Nothing (14 day artifacts) | `gh workflow run desktop-check.yml` |
 | `webapp.yml` | pull request touching `webapp/**` or `core/**`, push to `samsung-remote-fix`, manual | Secret-free checks and e2e on pull requests; credentialed web and TV builds on trusted-branch pushes and manual runs | **Cloudflare Pages, only on a manual run with `deploy` = production** | `gh workflow run webapp.yml -f deploy=none` |
 | `apple-ci.yml` | pull request touching iOS paths, manual, nightly | Kotlin compile for iOS (Linux); Xcode build and Swift tests only when the variable `APPLE_MAC_CI` is `true` | Nothing | `gh workflow run apple-ci.yml` |
@@ -32,7 +33,7 @@ These are easy to miss because they are not in a file called "deploy":
 
 - **Vercel's own git integration** deploys tmplayer.org on every push to `main`. It lives in the
   Vercel dashboard, not in this repo. `site-rebuild.yml` also rebuilds the site every day.
-- **`indexnow.yml`** pings search engines after a push to main that touches `site/**`.
+- **`indexnow.yml`** pings Bing after a push to main that touches `site/**`.
 - **`release.yml`'s publish job** commits the update feed and changelog to `main` and posts to
   Telegram, AUR and winget the moment a `v*` tag is pushed.
 - **`nightly.yml`** starts four other workflows when `main` has new commits. It publishes nothing.
