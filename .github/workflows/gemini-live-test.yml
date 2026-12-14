@@ -14,9 +14,9 @@ jobs:
 
     steps:
       - name: Install Gemini SDK
-        run: pip install google-genai
+        run: python3 -m pip install google-genai
 
-      - name: Test Gemini 4 Live TEXT mode
+      - name: Test Gemini 4 Live Function Calling
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
@@ -33,8 +33,41 @@ jobs:
                   http_options={"api_version": "v1beta"}
               )
 
+              declaration = types.FunctionDeclaration(
+                  name="submit_review",
+                  description="Submit a software engineering review",
+                  parameters=types.Schema(
+                      type=types.Type.OBJECT,
+                      properties={
+                          "status": types.Schema(
+                              type=types.Type.STRING
+                          ),
+                          "diagnosis": types.Schema(
+                              type=types.Type.STRING
+                          ),
+                          "copilot_instructions": types.Schema(
+                              type=types.Type.STRING
+                          )
+                      },
+                      required=[
+                          "status",
+                          "diagnosis",
+                          "copilot_instructions"
+                      ]
+                  )
+              )
+
               config = types.LiveConnectConfig(
-                  response_modalities=["TEXT"]
+                  response_modalities=["AUDIO"],
+                  tools=[
+                      types.Tool(
+                          function_declarations=[declaration]
+                      )
+                  ],
+                  system_instruction=(
+                      "You are a software engineering supervisor. "
+                      "Submit your review using submit_review."
+                  )
               )
 
               async with client.aio.live.connect(
@@ -43,25 +76,32 @@ jobs:
               ) as session:
                   print("Live API connected!")
 
-                  await session.send_client_content(
-                      turns=types.Content(
-                          role="user",
-                          parts=[types.Part(
-                              text='Return only JSON: {"status":"ok","role":"supervisor"}'
-                          )]
-                      ),
-                      turn_complete=True
+                  await session.send_realtime_input(
+                      text=(
+                          "A test expected episode S01E02 but "
+                          "received S02E02. Review this failure "
+                          "and call submit_review with status "
+                          "request_changes and repair instructions."
+                      )
                   )
 
-                  result = ""
                   async for response in session.receive():
-                      if response.text:
-                          result += response.text
+                      if response.tool_call:
+                          for call in response.tool_call.function_calls:
+                              if call.name == "submit_review":
+                                  data = dict(call.args or {})
+                                  required = {
+                                      "status",
+                                      "diagnosis",
+                                      "copilot_instructions"
+                                  }
+                                  assert required.issubset(data)
+                                  assert data["status"] == "request_changes"
+                                  print(json.dumps(data, indent=2))
+                                  print("FUNCTION CALLING SUCCESS!")
+                                  return
 
-                  data = json.loads(result.strip())
-                  assert data["status"] == "ok"
-                  print("JSON response:", data)
-                  print("Gemini Live TEXT test successful!")
+                  raise RuntimeError("No valid function call received")
 
-          asyncio.run(asyncio.wait_for(main(), timeout=60))
+          asyncio.run(asyncio.wait_for(main(), timeout=90))
           PY
