@@ -1,0 +1,15 @@
+name: Copilot Task API Test
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  controller-only:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Controller branch required
+        run: |
+          echo "Select automation-controller when running this workflow."
+          exit 1
