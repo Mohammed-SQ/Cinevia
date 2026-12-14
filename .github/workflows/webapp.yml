@@ -9,10 +9,6 @@ on:
     branches: [samsung-remote-fix]
   pull_request:
     branches: [samsung-remote-fix]
-    paths:
-      - "webapp/**"
-      - "core/**"
-      - ".github/workflows/webapp.yml"
   workflow_dispatch:
     inputs:
       deploy:
