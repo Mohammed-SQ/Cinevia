@@ -1,0 +1,67 @@
+name: Gemini Live API Test
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  test-live:
+    if: github.ref == 'refs/heads/automation-controller'
+    runs-on: ubuntu-latest
+    environment: ai-automation
+    timeout-minutes: 5
+
+    steps:
+      - name: Install Gemini SDK
+        run: pip install google-genai
+
+      - name: Test Gemini 4 Live TEXT mode
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import asyncio
+          import os
+          import json
+          from google import genai
+          from google.genai import types
+
+          async def main():
+              client = genai.Client(
+                  api_key=os.environ["GEMINI_API_KEY"].strip(),
+                  http_options={"api_version": "v1beta"}
+              )
+
+              config = types.LiveConnectConfig(
+                  response_modalities=["TEXT"]
+              )
+
+              async with client.aio.live.connect(
+                  model="models/gemini-4-live",
+                  config=config
+              ) as session:
+                  print("Live API connected!")
+
+                  await session.send_client_content(
+                      turns=types.Content(
+                          role="user",
+                          parts=[types.Part(
+                              text='Return only JSON: {"status":"ok","role":"supervisor"}'
+                          )]
+                      ),
+                      turn_complete=True
+                  )
+
+                  result = ""
+                  async for response in session.receive():
+                      if response.text:
+                          result += response.text
+
+                  data = json.loads(result.strip())
+                  assert data["status"] == "ok"
+                  print("JSON response:", data)
+                  print("Gemini Live TEXT test successful!")
+
+          asyncio.run(asyncio.wait_for(main(), timeout=60))
+          PY
