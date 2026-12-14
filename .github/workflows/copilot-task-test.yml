@@ -47,6 +47,6 @@ jobs:
 
           jq '{number, html_url, assignees: [.assignees[].login]}' result.json
 
-          jq -e 'any(.assignees[]; .login == "copilot-swe-agent[bot]" or .login == "copilot-swe-agent")' result.json > /dev/null
+          jq -e 'any(.assignees[]; .login == "Copilot" or .login == "copilot-swe-agent[bot]" or .login == "copilot-swe-agent")' result.json > /dev/null
 
           echo "COPILOT API ASSIGNMENT SUCCESS!"
