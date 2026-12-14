@@ -170,6 +170,7 @@ object EpisodeNeighbours {
      */
     fun tagOf(item: MediaItem): EpisodeTag? {
         val parsed = SeriesShelf.episodeOf(item)
+        if (parsed.captionConflict) return null
         val number = parsed.episode ?: return null
         val code = parsed.episodeCode ?: return null
         return EpisodeTag(code, nameOf(item), parsed.title, parsed.season ?: 1, number)

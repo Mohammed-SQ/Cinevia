@@ -45,6 +45,8 @@ data class ParsedName(
     val seasonEnd: Int? = null,
     /** The first season of a span ([seasonEnd] set): 1 for "S01-S03". Null for a name that is no span. */
     val seasonFrom: Int? = null,
+    /** A numbered caption does not corroborate a seasonless episode name, so its series is ambiguous. */
+    val captionConflict: Boolean = false,
 ) {
     /**
      * [SeriesShelf.keyOf] of [title], worked out once: a parse is kept on its [MediaItem], and the
@@ -109,9 +111,10 @@ object MediaName {
      * The same, with the post's caption as a second source for the episode.
      *
      * Plenty of channels upload "harbour_notes_720p.mkv" and write "Harbour Notes S02E04" in the
-     * caption, or name the file after the show and put "Episode 4" underneath. The file name still
-     * wins whenever it carries an episode of its own: a caption is free text, and the first line
-     * of it is often an advert or a channel's greeting rather than a description of the file.
+     * caption, or name the file after the show and put "Episode 4" underneath. Explicit episode
+     * and season numbers in the file name stay authoritative: a caption is free text, and the
+     * first line is often an advert or a channel's greeting rather than a description of the file.
+     * A matching caption may supply a missing season or expand an exact multiword title abbreviation.
      *
      * Only the caption's first line that says anything is read, and it is read as text rather than
      * as a file name, so a trailing "Mr." is not taken for an extension. When that line names an
@@ -119,12 +122,39 @@ object MediaName {
      */
     fun parse(fileName: String, caption: String?, maxYear: Int = thisYear() + 1): ParsedName {
         val fromName = parse(fileName, maxYear)
-        if (fromName.isEpisode) return fromName
         val line = caption?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }
             ?: return fromName
         val fromCaption = read(line, maxYear).parsed
         if (!fromCaption.isEpisode) return fromName
         val nameTitle = fromName.title.takeIf { fileName.isNotBlank() }.orEmpty()
+        if (fromName.isEpisode) {
+            val titleMatches = fromCaption.title.isBlank() || sameOrAbbreviatedTitle(fromName.title, fromCaption.title)
+            if (fromName.season != null) {
+                if (
+                    fromName.episode == fromCaption.episode &&
+                    (fromCaption.season == null || fromName.season == fromCaption.season) &&
+                    titleMatches
+                ) {
+                    return fromName.copy(
+                        title = fromCaption.title.ifBlank { fromName.title },
+                        year = fromName.year ?: fromCaption.year,
+                    )
+                }
+                return fromName
+            }
+            if (fromName.episode != fromCaption.episode || !titleMatches) {
+                return fromName.copy(captionConflict = true)
+            }
+            return fromCaption.copy(
+                title = fromCaption.title.ifBlank { nameTitle },
+                year = fromName.year ?: fromCaption.year,
+                season = fromCaption.season,
+                episode = fromName.episode,
+                lastEpisode = fromName.lastEpisode ?: fromCaption.lastEpisode,
+                episodePart = fromName.episodePart ?: fromCaption.episodePart,
+            )
+        }
+        if (fromName.isSeries) return fromName
         return fromCaption.copy(
             title = fromCaption.title.ifEmpty { nameTitle },
             year = fromCaption.year ?: fromName.year,
@@ -174,6 +204,26 @@ object MediaName {
         return tokens.joinToString(" ")
     }
 
+    /**
+     * Whether [abbreviation] is the exact initials of a multiword [title]. This is only evidence
+     * for reading a caption beside an episode name, never a title-folding rule: two shows with the
+     * same initials remain separate when their captions name them differently.
+     */
+    fun isTitleAbbreviation(abbreviation: String, title: String): Boolean {
+        val short = SeriesShelf.keyOf(abbreviation)
+        if (short.length !in MIN_ABBREVIATION_LENGTH..MAX_ABBREVIATION_LENGTH || short.any { it !in 'a'..'z' }) return false
+        val words = SeriesShelf.keyOf(title).split(' ').filter { it.isNotEmpty() }
+        if (words.size !in MIN_ABBREVIATION_LENGTH..MAX_ABBREVIATION_LENGTH) return false
+        if (words.any { it.first() !in 'a'..'z' }) return false
+        return words.joinToString("") { it.first().toString() } == short
+    }
+
+    private fun sameOrAbbreviatedTitle(name: String, caption: String): Boolean =
+        SeriesShelf.keyOf(name) == SeriesShelf.keyOf(caption) || isTitleAbbreviation(name, caption)
+
+    private const val MIN_ABBREVIATION_LENGTH = 2
+    private const val MAX_ABBREVIATION_LENGTH = 6
+
     /** [letters] (a to z only) with its aspirates dropped, its voiced letters made plain and its runs collapsed. */
     private fun foldedSpelling(letters: CharSequence): String {
         val out = StringBuilder(letters.length)
@@ -209,7 +259,7 @@ object MediaName {
     fun looseEpisode(text: String, maxYear: Int = thisYear() + 1): ParsedName? {
         val strict = parse(text, maxYear)
         if (strict.isEpisode) return strict
-        val normalised = spaced(stripDecoration(stripExtension(text))).trim()
+        val normalised = spaced(stripDecoration(normaliseEpisodeText(stripExtension(text)))).trim()
         val match = BARE_EPISODE.find(normalised)?.takeIf { it.range.first > 0 } ?: return null
         val title = clean(read(normalised.substring(0, match.range.first), maxYear).parsed.title)
         if (title.isEmpty()) return null
@@ -225,7 +275,7 @@ object MediaName {
      * tags, a year or a bracket follows the code.
      */
     fun episodeName(text: String): String? {
-        val normalised = spaced(stripDecoration(stripExtension(text))).trim()
+        val normalised = spaced(stripDecoration(normaliseEpisodeText(stripExtension(text)))).trim()
         val code = (PAIRED_EPISODE + EPISODE_ONLY + BARE_EPISODE)
             .mapNotNull { it.find(normalised) }
             .plus(listOfNotNull(DASHED_EPISODE.find(normalised)?.takeUnless { notAnEpisode(it, normalised) }))
@@ -287,7 +337,7 @@ object MediaName {
     private class Read(val parsed: ParsedName, val whole: String)
 
     private fun read(text: String, maxYear: Int): Read {
-        val stripped = stripDecoration(text)
+        val stripped = stripDecoration(normaliseEpisodeText(text))
         // Separators are interchangeable: the same release shows up dot-separated on one tracker
         // and space-separated on another.
         var normalised = spaced(stripped).trim()
@@ -807,6 +857,35 @@ object MediaName {
         }
     }
 
+    private fun normaliseEpisodeText(text: String): String {
+        if (text.none { it in '\u0600'..'\u06ff' }) return text
+        val digits = buildString(text.length) {
+            for (char in text) {
+                val digit = when (char) {
+                    in '\u0660'..'\u0669' -> char.code - '\u0660'.code
+                    in '\u06f0'..'\u06f9' -> char.code - '\u06f0'.code
+                    else -> -1
+                }
+                append(if (digit in 0..9) ('0'.code + digit).toChar() else char)
+            }
+        }
+        val numberedArabicLabel = ARABIC_WORD.findAll(digits).any { match ->
+            arabicWord(match.value) in ARABIC_NUMBER_LABELS &&
+                ARABIC_LABEL_NUMBER.containsMatchIn(digits.substring(match.range.last + 1))
+        }
+        if (!numberedArabicLabel) return digits
+        return ARABIC_WORD.replace(digits) { match ->
+            when (arabicWord(match.value)) {
+                "الحلقة" -> "Episode"
+                "الموسم" -> "Season"
+                else -> match.value
+            }
+        }
+    }
+
+    private fun arabicWord(word: String): String =
+        word.filterNot { it in '\u064b'..'\u065f' || it == '\u0670' }
+
     private fun isInvisible(char: Char): Boolean =
         char == '​' || char == '‎' || char == '‏' || char in '‪'..'‮' ||
             char in '⁠'..'⁤' || char == '﻿' || char == '­' || char in '︀'..'️'
@@ -1085,6 +1164,9 @@ object MediaName {
 
     private val BRACKETED_YEAR = Regex("""[(\[{]\s*((?:19|20)\d{2})\s*[)\]}]""")
     private val BARE_YEAR = Regex("""(?<![\d])((?:19|20)\d{2})(?![\d])""")
+    private val ARABIC_WORD = Regex("""[\p{L}\p{M}]+""")
+    private val ARABIC_LABEL_NUMBER = Regex("""^\s*[:#-]?\s*\d""")
+    private val ARABIC_NUMBER_LABELS = setOf("الحلقة", "الموسم")
 
     /**
      * Season and episode written together. A multi-episode file ("S01E01E02", "S01E01-E02") is

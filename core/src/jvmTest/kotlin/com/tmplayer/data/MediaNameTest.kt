@@ -428,6 +428,53 @@ class MediaNameTest {
     }
 
     @Test
+    fun `Arabic episode captions fill a missing season for a validated abbreviation`() {
+        val arabicIndic = parse("FT EP 01 BD-FHD.mp4", "الحلقة ١ الموسم ١ | Fairy Tail")
+        assertEquals("Fairy Tail", arabicIndic.title)
+        assertEquals(1, arabicIndic.season)
+        assertEquals(1, arabicIndic.episode)
+
+        val persian = parse("FT2014 EP 01 BD-FHD.mp4", "الحلقة ۱ الموسم ۲ | Fairy Tail")
+        assertEquals("Fairy Tail", persian.title)
+        assertEquals(2014, persian.year)
+        assertEquals(2, persian.season)
+        assertEquals(1, persian.episode)
+    }
+
+    @Test
+    fun `an attached release year stays separate from the abbreviated title`() {
+        val parsed = parse("FT2014 EP 01 BD-FHD.mp4")
+        assertEquals("FT", parsed.title)
+        assertEquals(2014, parsed.year)
+        assertNull(parsed.season)
+        assertEquals(1, parsed.episode)
+    }
+
+    @Test
+    fun `caption abbreviations need exact multiword initials and matching episode numbers`() {
+        assertTrue(MediaName.isTitleAbbreviation("FT", "Fairy Tail"))
+        assertFalse(MediaName.isTitleAbbreviation("FT", "Fairytale"))
+        assertFalse(MediaName.isTitleAbbreviation("F", "Fairy Tail"))
+
+        val unrelatedTitle = parse("FT EP 01.mp4", "Episode 1 Season 1 | Fairytale")
+        assertEquals("FT", unrelatedTitle.title)
+        assertTrue(unrelatedTitle.captionConflict)
+
+        val wrongEpisode = parse("Fairy Tail EP 01.mp4", "الحلقة 9 الموسم 2 | Fairy Tail")
+        assertTrue(wrongEpisode.captionConflict)
+        assertNull(wrongEpisode.season)
+    }
+
+    @Test
+    fun `a conflicting caption cannot replace explicit episode numbers`() {
+        val parsed = parse("Fairy.Tail.S04E06.1080p.mkv", "الحلقة 9 الموسم 2 | Fairy Tail")
+        assertEquals("Fairy Tail", parsed.title)
+        assertEquals(4, parsed.season)
+        assertEquals(6, parsed.episode)
+        assertFalse(parsed.captionConflict)
+    }
+
+    @Test
     fun `a caption that names only the episode keeps the file's title`() {
         val parsed = parse("Harbour Notes 1080p WEB-DL.mkv", "Episode 4")
         assertEquals("Harbour Notes", parsed.title)

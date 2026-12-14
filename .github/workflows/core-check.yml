@@ -1,0 +1,53 @@
+name: Core JVM tests
+
+on:
+  pull_request:
+    branches: [samsung-remote-fix]
+    paths:
+      - "core/**"
+      - "build.gradle.kts"
+      - "buildSrc/**"
+      - "build-logic/**"
+      - "gradle/**"
+      - "gradle.properties"
+      - "settings.gradle.kts"
+      - ".github/workflows/core-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core-jvm-test:
+    name: Core JVM tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Run the full core JVM test suite
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace :core:jvmTest 2>&1 | tee "$RUNNER_TEMP/core-jvmTest.log"
+
+      - name: Upload test reports and failure logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-jvmTest-${{ github.run_id }}
+          path: |
+            core/build/reports/tests/jvmTest/
+            core/build/test-results/jvmTest/
+            ${{ runner.temp }}/core-jvmTest.log
+            ~/.gradle/daemon/**/*.out.log
+          retention-days: 14
+          if-no-files-found: warn

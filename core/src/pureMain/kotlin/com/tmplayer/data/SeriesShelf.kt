@@ -167,7 +167,7 @@ object SeriesShelf {
         name: ParsedName = episodeOf(item, corrections),
         spelling: Boolean = false,
     ): String? {
-        if (corrections[item.id]?.separate == true || name.extra != null) return null
+        if (corrections[item.id]?.separate == true || name.extra != null || name.captionConflict) return null
         // One byte piece of a cut video is no video at all, so never a copy of one; the video the
         // pieces make ([SplitPieces.join]) is keyed as any other.
         if (item.splitPiece?.certain == true && item.pieces.isEmpty()) return null
@@ -349,7 +349,7 @@ object SeriesShelf {
             val name = names[index]
             val key = name.titleKey
             val number = name.episode
-            if (key.isEmpty() || number == null || name.extra != null) {
+            if (key.isEmpty() || number == null || name.extra != null || name.captionConflict) {
                 null
             } else {
                 val alternates = if (corrections[item.id]?.title != null || !trusted[index]) emptyList() else alternatesOf(item, key)
@@ -390,7 +390,8 @@ object SeriesShelf {
         // Everything else gets a second look, now that the chat has said which shows it holds. A
         // file the viewer renamed, or one that is a trailer, is read only as it now reads.
         val placedUnder = items.indices.map { index ->
-            val readLoosely = corrections[items[index].id]?.title == null && names[index].extra == null && trusted[index]
+            val readLoosely = corrections[items[index].id]?.title == null &&
+                names[index].extra == null && !names[index].captionConflict && trusted[index]
             val found = strict[index] ?: if (readLoosely && showKeys.isNotEmpty()) loose(items[index]) else null
             when {
                 found == null -> null
@@ -439,7 +440,7 @@ object SeriesShelf {
         val featureYear = HashMap<String, Int?>()
         for (index in loose) {
             val item = items[index]
-            if (names[index].extra != null || strict[index] != null) continue
+            if (names[index].extra != null || names[index].captionConflict || strict[index] != null) continue
             if (!isFeature(shown[item.id] ?: item, durationOf)) continue
             val key = titleKey(index).ifEmpty { continue }
             if (featureOf.putIfMissing(key, group[item.id] ?: item.id) == null) featureYear[key] = names[index].year
@@ -448,7 +449,7 @@ object SeriesShelf {
         val attached = HashSet<String>()
         for (index in loose) {
             val item = items[index]
-            if (item.id in group || separate[index] || strict[index] != null) continue
+            if (item.id in group || separate[index] || names[index].captionConflict || strict[index] != null) continue
             val length = durationOf(item)
             val short = length in 1 until SameVideo.SHORT_SEC
             val key = titleKey(index)
