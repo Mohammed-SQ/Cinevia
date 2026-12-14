@@ -1,0 +1,20 @@
+name: CINEVIA Gemini Controller
+
+on:
+  workflow_dispatch:
+    inputs:
+      assign_task:
+        description: "Allow assignment to Copilot"
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  controller-only:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Controller branch required
+        run: |
+          echo "Select automation-controller when running this workflow."
+          exit 1
