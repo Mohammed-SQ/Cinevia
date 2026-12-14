@@ -1,0 +1,191 @@
+
+name: CINEVIA Gemini Controller
+
+on:
+  workflow_dispatch:
+    inputs:
+      assign_task:
+        description: "Allow assignment to Copilot"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: gemini-controller
+  cancel-in-progress: false
+
+jobs:
+  controller:
+    if: github.ref == 'refs/heads/automation-controller'
+    runs-on: ubuntu-latest
+    environment: ai-automation
+    timeout-minutes: 5
+
+    steps:
+      - name: Generate and validate Gemini task
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-3.5-flash
+        run: |
+          python3 - <<'PY'
+          import os
+          import json
+          import urllib.request
+
+          key = os.environ["GEMINI_API_KEY"]
+          model = os.environ["GEMINI_MODEL"]
+
+          if not key:
+              raise SystemExit("Missing Gemini API key")
+
+          prompt = """
+          You are the CINEVIA project planning agent.
+
+          Generate one documentation-only sandbox task.
+
+          Choose exactly one topic:
+          - project-overview
+          - testing-guide
+          - development-guide
+
+          Return a JSON object containing only:
+          {"topic": "your-selected-topic"}
+
+          Do not request code changes, credentials,
+          workflow changes, merging or deployment.
+          """
+
+          payload = {
+              "contents": [
+                  {"parts": [{"text": prompt}]}
+              ],
+              "generationConfig": {
+                  "responseMimeType": "application/json",
+                  "maxOutputTokens": 2048
+              }
+          }
+
+          url = (
+              "https://generativelanguage.googleapis.com/"
+              f"v1beta/models/{model}:generateContent"
+          )
+
+          request = urllib.request.Request(
+              url,
+              data=json.dumps(payload).encode(),
+              headers={
+                  "Content-Type": "application/json",
+                  "x-goog-api-key": key
+              },
+              method="POST"
+          )
+
+          with urllib.request.urlopen(
+              request, timeout=60
+          ) as response:
+              data = json.load(response)
+
+          parts = data["candidates"][0]["content"]["parts"]
+
+          raw = "".join(
+              part.get("text", "")
+              for part in parts
+              if not part.get("thought", False)
+          )
+
+          task = json.loads(raw)
+
+          allowed = {
+              "project-overview": "Project overview",
+              "testing-guide": "Testing guide",
+              "development-guide": "Development guide"
+          }
+
+          if not isinstance(task, dict):
+              raise SystemExit("Invalid Gemini response")
+
+          if set(task) != {"topic"}:
+              raise SystemExit("Unexpected response fields")
+
+          topic = task["topic"]
+
+          if not isinstance(topic, str) or topic not in allowed:
+              raise SystemExit("Task rejected by safety policy")
+
+          path = f"docs/automation-{topic}.md"
+
+          validated = {
+              "title": f"CINEVIA AI: {allowed[topic]}",
+              "body": (
+                  f"Create only {path} with a short "
+                  f"{allowed[topic].lower()} based on the repository. "
+                  "Use automation-sandbox as the base branch. "
+                  "Open a draft pull request targeting automation-sandbox. "
+                  "Do not modify any other files. "
+                  "Do not access secrets, merge or deploy."
+              )
+          }
+
+          with open("task.json", "w") as f:
+              json.dump(validated, f)
+
+          print("GEMINI GENERATION SUCCESS!")
+          print("TASK VALIDATION SUCCESS!")
+          print(json.dumps(validated, indent=2))
+          PY
+
+      - name: Assign validated task to Copilot
+        if: inputs.assign_task == true
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          TITLE=$(jq -r '.title' task.json)
+
+          gh api --paginate \
+            '/repos/Mohammed-SQ/Cinevia/issues?state=all&per_page=100' \
+            --jq '.[] | select(has("pull_request") | not) | .title' \
+            > existing-titles.txt
+
+          if grep -Fxq -- "$TITLE" existing-titles.txt; then
+            echo "Duplicate task detected. No issue created."
+            exit 0
+          fi
+
+          jq '{
+            title: .title,
+            body: .body,
+            assignees: ["copilot-swe-agent[bot]"],
+            agent_assignment: {
+              target_repo: "Mohammed-SQ/Cinevia",
+              base_branch: "automation-sandbox",
+              custom_instructions: "Documentation-only sandbox task.",
+              custom_agent: "",
+              model: ""
+            }
+          }' task.json > request.json
+
+          gh api \
+            --method POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            /repos/Mohammed-SQ/Cinevia/issues \
+            --input request.json > result.json
+
+          jq '{number, html_url, assignees: [.assignees[].login]}' result.json
+
+          jq -e 'any(.assignees[];
+            (.login | ascii_downcase) == "copilot" or
+            .login == "copilot-swe-agent[bot]" or
+            .login == "copilot-swe-agent"
+          )' result.json > /dev/null
+
+          echo "GEMINI TO COPILOT ASSIGNMENT SUCCESS!"
+
+      - name: Dry run complete
+        if: inputs.assign_task == false
+        run: |
+          echo "DRY RUN SUCCESS!"
+          echo "No issue created. No task assigned."
