@@ -1,0 +1,43 @@
+name: Gemini API Test
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  test-gemini:
+    if: github.ref == 'refs/heads/automation-controller'
+    runs-on: ubuntu-latest
+    environment: ai-automation
+    timeout-minutes: 5
+
+    steps:
+      - name: Test Gemini API connection
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import json
+          import urllib.request
+
+          key = os.environ["GEMINI_API_KEY"]
+
+          if not key:
+              raise SystemExit("Gemini API key is missing")
+
+          request = urllib.request.Request(
+              "https://generativelanguage.googleapis.com/v1beta/models",
+              headers={"x-goog-api-key": key}
+          )
+
+          with urllib.request.urlopen(request, timeout=30) as response:
+              data = json.load(response)
+
+          print("Gemini API connection successful!")
+          print("Available models:")
+          for model in data.get("models", []):
+              if "generateContent" in model.get("supportedGenerationMethods", []):
+                  print(model["name"])
+          PY
