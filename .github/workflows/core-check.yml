@@ -3,15 +3,6 @@ name: Core JVM tests
 on:
   pull_request:
     branches: [samsung-remote-fix]
-    paths:
-      - "core/**"
-      - "build.gradle.kts"
-      - "buildSrc/**"
-      - "build-logic/**"
-      - "gradle/**"
-      - "gradle.properties"
-      - "settings.gradle.kts"
-      - ".github/workflows/core-check.yml"
   workflow_dispatch:
 
 permissions:
