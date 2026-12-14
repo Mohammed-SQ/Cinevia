@@ -1,0 +1,52 @@
+name: Copilot Task API Test
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: copilot-task-test
+  cancel-in-progress: false
+
+jobs:
+  assign-copilot:
+    if: github.ref == 'refs/heads/automation-controller'
+    runs-on: ubuntu-latest
+    environment: ai-automation
+    timeout-minutes: 5
+
+    steps:
+      - name: Assign sandbox task to Copilot
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          echo "Creating Copilot sandbox task..."
+
+          gh api \
+            --method POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            /repos/Mohammed-SQ/Cinevia/issues \
+            --input - > result.json <<'JSON'
+          {
+            "title": "CINEVIA Automated API Assignment Test",
+            "body": "Create docs/api-assignment-test.md containing: Copilot API assignment is working. Modify only this documentation file. Open a draft PR targeting automation-sandbox. Do not modify workflows, application code, tests or configurations. Do not access secrets, merge or deploy.",
+            "assignees": ["copilot-swe-agent[bot]"],
+            "agent_assignment": {
+              "target_repo": "Mohammed-SQ/Cinevia",
+              "base_branch": "automation-sandbox",
+              "custom_instructions": "Documentation-only sandbox test.",
+              "custom_agent": "",
+              "model": ""
+            }
+          }
+          JSON
+
+          jq '{number, html_url, assignees: [.assignees[].login]}' result.json
+
+          jq -e 'any(.assignees[]; .login == "copilot-swe-agent[bot]" or .login == "copilot-swe-agent")' result.json > /dev/null
+
+          echo "COPILOT API ASSIGNMENT SUCCESS!"
