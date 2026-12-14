@@ -1,0 +1,37 @@
+name: CINEVIA Automation Test
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  test-github:
+    if: github.ref == 'refs/heads/automation-controller'
+    runs-on: ubuntu-latest
+    environment: ai-automation
+    timeout-minutes: 5
+
+    steps:
+      - name: Test GitHub API connection
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
+        run: |
+          set -e
+
+          echo "Testing GitHub authentication..."
+          gh api user --jq '.login'
+
+          echo "Testing repository access..."
+          gh api repos/Mohammed-SQ/Cinevia --jq '.full_name'
+
+          echo "Testing issues access..."
+          gh api 'repos/Mohammed-SQ/Cinevia/issues?per_page=1' --jq 'length'
+
+          echo "Testing pull requests access..."
+          gh api 'repos/Mohammed-SQ/Cinevia/pulls?per_page=1' --jq 'length'
+
+          echo "Testing workflow access..."
+          gh api repos/Mohammed-SQ/Cinevia/actions/workflows --jq '.total_count'
+
+          echo "GITHUB API CONNECTION SUCCESS!"
