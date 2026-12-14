@@ -1,0 +1,40 @@
+name: Copilot Assignment Test
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  test-copilot:
+    if: github.ref == 'refs/heads/automation-controller'
+    runs-on: ubuntu-latest
+    environment: ai-automation
+    timeout-minutes: 5
+
+    steps:
+      - name: Check Copilot availability
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
+        run: |
+          set -e
+
+          echo "Checking Copilot availability..."
+
+          gh api graphql \
+            -f query='
+            query {
+              repository(owner: "Mohammed-SQ", name: "Cinevia") {
+                suggestedActors(
+                  capabilities: [CAN_BE_ASSIGNED]
+                  first: 100
+                ) {
+                  nodes {
+                    login
+                    __typename
+                  }
+                }
+              }
+            }'
+
+          echo "COPILOT AVAILABILITY CHECK COMPLETE!"
