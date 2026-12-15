@@ -9,6 +9,11 @@ on:
         type: boolean
         default: false
 
+      track_tasks:
+        description: "Track and validate existing tasks only"
+        type: boolean
+        default: false
+
 permissions: {}
 
 concurrency:
@@ -127,7 +132,127 @@ jobs:
           print("ALL 7 MEMORY PAGES FOUND!")
           PY
 
+      - name: Track existing tasks
+        if: inputs.track_tasks == true
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
+          NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os, json, re, urllib.request, urllib.parse
+          from datetime import datetime, timezone
+
+          with open('notion-pages.json') as f:
+              pages = json.load(f)
+          repo = 'Mohammed-SQ/Cinevia'
+          allowed = {'Project overview': 'project-overview', 'Testing guide': 'testing-guide', 'Development guide': 'development-guide'}
+
+          def api(base, path, headers, payload=None):
+              req = urllib.request.Request(base + path, headers=headers,
+                  data=json.dumps(payload).encode() if payload is not None else None,
+                  method='PATCH' if payload is not None else 'GET')
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.load(r)
+
+          def notion(path, payload=None):
+              return api('https://api.notion.com/v1/', path, {
+                  'Authorization': 'Bearer ' + os.environ['NOTION_API_TOKEN'],
+                  'Notion-Version': '2022-06-28', 'Content-Type': 'application/json'}, payload)
+
+          def github(path):
+              return api('https://api.github.com/', path, {
+                  'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                  'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
+
+          def blocks(page):
+              cursor = None
+              while True:
+                  q = {'page_size': 100}
+                  if cursor:
+                      q['start_cursor'] = cursor
+                  data = notion(f'blocks/{pages[page]}/children?' + urllib.parse.urlencode(q))
+                  yield from data['results']
+                  if not data['has_more']:
+                      break
+                  cursor = data['next_cursor']
+
+          def text(block):
+              return ''.join(x['plain_text'] for x in block.get(block['type'], {}).get('rich_text', []))
+
+          def save_once(page, message):
+              if any(text(b) == message for b in blocks(page)):
+                  return
+              result = notion(f'blocks/{pages[page]}/children', {'children': [
+                  {'object': 'block', 'type': 'paragraph', 'paragraph': {'rich_text': [
+                      {'type': 'text', 'text': {'content': message}}]}}]})
+              if text(notion('blocks/' + result['results'][0]['id'])) != message:
+                  raise SystemExit('Notion verification failed')
+
+          for block in list(blocks('Task Queue')):
+              if block['type'] != 'paragraph':
+                  continue
+              line = text(block)
+              match = re.fullmatch(r'([^|]+) \| ([A-Z ]+) \| CINEVIA AI: (Project overview|Testing guide|Development guide) \| Issue #(\d+) \| https://github.com/Mohammed-SQ/Cinevia/issues/\4(?: \| PR #\d+ \| [^|]+)?', line)
+              if not match:
+                  continue
+              stamp, old, title, number = match.groups()
+              issue = github(f'repos/{repo}/issues/{number}')
+              if issue.get('title') != 'CINEVIA AI: ' + title or 'pull_request' in issue:
+                  raise SystemExit('Issue identity mismatch')
+              # Use GitHub's explicit closing-issue relationship, not PR title guesses.
+              import subprocess
+              query = '''query($n:Int!, $cursor:String) { repository(owner:"Mohammed-SQ",name:"Cinevia") { issue(number:$n) { closedByPullRequestsReferences(first:50, after:$cursor, includeClosedPrs:true) { nodes { number repository { nameWithOwner } } pageInfo { hasNextPage endCursor } } } } }'''
+              refs = []
+              cursor = None
+              while True:
+                  args = ['gh','api','graphql','-f','query='+query,'-F','n='+number]
+                  if cursor:
+                      args += ['-f','cursor='+cursor]
+                  response = json.loads(subprocess.check_output(args))
+                  conn = response['data']['repository']['issue']['closedByPullRequestsReferences']
+                  refs.extend(conn['nodes'])
+                  if not conn['pageInfo']['hasNextPage']:
+                      break
+                  cursor = conn['pageInfo']['endCursor']
+              status, detail, suffix = 'ASSIGNED', 'No linked PR yet', ''
+              if len(refs) > 1:
+                  status, detail = 'VALIDATION FAILED', 'Multiple linked PRs; manual review required'
+              elif refs:
+                  ref = refs[0]
+                  if ref['repository']['nameWithOwner'].lower() != repo.lower():
+                      status, detail = 'VALIDATION FAILED', 'Unexpected PR repository'
+                  else:
+                      n = ref['number']
+                      pr = github(f'repos/{repo}/pulls/{n}')
+                      files = github(f'repos/{repo}/pulls/{n}/files?per_page=100')
+                      expected = 'docs/automation-' + allowed[title] + '.md'
+                      valid = (pr['base']['ref'] == 'automation-sandbox' and pr['base']['repo']['full_name'].lower() == repo.lower() and pr['changed_files'] == 1 and len(files) == 1 and files[0]['filename'] == expected and files[0]['status'] == 'added')
+                      if not valid:
+                          status, detail = 'VALIDATION FAILED', 'Unexpected base or changed files'
+                      elif pr['merged']:
+                          status, detail = 'MERGED', 'Scope verified; merged externally'
+                      elif pr['state'] == 'closed':
+                          status, detail = 'CLOSED', 'Closed without merge'
+                      elif not pr['draft']:
+                          status, detail = 'VALIDATION FAILED', 'Expected draft PR'
+                      else:
+                          status, detail = 'READY FOR REVIEW', 'Scope verified only; tests and agent completion not verified'
+                      suffix = f' | PR #{n} | {detail}'
+              if status == 'VALIDATION FAILED':
+                  save_once('Error Logs', f'Issue #{number} | {detail}')
+              if status == 'MERGED':
+                  save_once('Completed Tasks', f'CINEVIA AI: {title} | Issue #{number} | MERGED')
+              updated = f'{stamp} | {status} | CINEVIA AI: {title} | Issue #{number} | https://github.com/{repo}/issues/{number}' + suffix
+              if updated != line:
+                  notion('blocks/' + block['id'], {'paragraph': {'rich_text': [{'type':'text','text':{'content':updated}}]}})
+                  if text(notion('blocks/' + block['id'])) != updated:
+                      raise SystemExit('Task status verification failed')
+              print(f'Issue #{number}: {status}')
+          print('TASK TRACKING SUCCESS!')
+          PY
+
       - name: Generate and validate Gemini task
+        if: inputs.track_tasks == false
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: gemini-3.5-flash
@@ -289,7 +414,7 @@ jobs:
           PY
 
       - name: Assign validated task to Copilot
-        if: inputs.assign_task == true
+        if: inputs.assign_task == true && inputs.track_tasks == false
         env:
           GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
         run: |
@@ -343,7 +468,7 @@ jobs:
           echo "GEMINI TO COPILOT ASSIGNMENT SUCCESS!"
 
       - name: Save task and decision to Notion
-        if: inputs.assign_task == true
+        if: inputs.assign_task == true && inputs.track_tasks == false
         env:
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
         run: |
@@ -444,7 +569,7 @@ jobs:
           PY
 
       - name: Dry run complete
-        if: inputs.assign_task == false
+        if: inputs.assign_task == false && inputs.track_tasks == false
         run: |
           echo "DRY RUN SUCCESS!"
           echo "No issue created. No task assigned."
