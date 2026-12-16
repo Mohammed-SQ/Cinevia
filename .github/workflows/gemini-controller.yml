@@ -23,6 +23,11 @@ on:
         type: boolean
         default: false
 
+      target_run_id:
+        description: "Optional workflow run ID for analysis or repair preview"
+        type: string
+        default: ""
+
       repair_errors:
         description: "Preview repair eligibility and diagnostic metadata (no execution)"
         type: boolean
@@ -43,6 +48,21 @@ jobs:
     timeout-minutes: 10
 
     steps:
+      - name: Validate target selection
+        env:
+          TARGET_RUN_ID: ${{ inputs.target_run_id }}
+          ANALYZE_ERRORS: ${{ inputs.analyze_errors }}
+          REPAIR_ERRORS: ${{ inputs.repair_errors }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          target = os.environ['TARGET_RUN_ID'].strip()
+          if target and not re.fullmatch(r'[1-9][0-9]{0,19}', target):
+              raise SystemExit('Invalid target run ID')
+          if target and sum(os.environ[k] == 'true' for k in ('ANALYZE_ERRORS', 'REPAIR_ERRORS')) != 1:
+              raise SystemExit('Select exactly one analysis or preview mode for a target run')
+          PY
+
       - name: Read Notion memory
         env:
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
@@ -150,6 +170,7 @@ jobs:
       - name: Preview repair eligibility
         if: inputs.repair_errors == true
         env:
+          TARGET_RUN_ID: ${{ inputs.target_run_id }}
           GH_TOKEN: ${{ github.token }}
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
         run: |
@@ -174,11 +195,13 @@ jobs:
           for line in records('Error Logs'):
               m = re.match(r'^CI_FAILURE \| run=(\d+) \| attempt=(\d+) \|', line)
               if m: failures.add(m.groups())
+          target = os.environ['TARGET_RUN_ID'].strip()
           seen = set()
           for line in records('Self-Healing History'):
               m = re.fullmatch(r'ANALYSIS_ONLY \| run=(\d+) \| attempt=(\d+) \| (MANUAL_REVIEW|INSPECT_TEST_TRACE|INSPECT_BUILD_FAILURE|STALE_OR_RESOLVED) \| Root cause unverified \| No repair executed', line)
               if not m: continue
               rid, attempt, action = m.groups()
+              if target and rid != target: continue
               if (rid, attempt) in seen or (rid, attempt) not in failures: continue
               if len(seen) >= 5:
                   print('Diagnostic limit reached; remaining records deferred.')
@@ -196,6 +219,8 @@ jobs:
                   categories = sorted({known.get(step.get('name'), 'OTHER_STEP') for job in failed for step in job.get('steps', []) if step.get('conclusion') == 'failure'})
                   print(f'{rid}/{attempt}: failed jobs={len(failed)}; failed step categories={categories}; truncated={jobs.get("total_count", 0) > 100}')
                   print(f'{rid}/{attempt}: BLOCKED - {action}; root cause unverified')
+          if target and not seen:
+              raise SystemExit('Target has no matching recorded analysis')
           print(f'Analysis records checked: {len(seen)}')
           print('Eligible repairs: 0')
           print('REPAIR PREVIEW SUCCESS!')
@@ -205,6 +230,7 @@ jobs:
       - name: Analyze recorded failures
         if: inputs.analyze_errors == true && inputs.repair_errors == false
         env:
+          TARGET_RUN_ID: ${{ inputs.target_run_id }}
           GH_TOKEN: ${{ github.token }}
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -266,23 +292,28 @@ jobs:
                   cursor = data['next_cursor']
           def text(b):
               return ''.join(x.get('plain_text','') for x in b.get(b['type'],{}).get('rich_text',[]))
+          target = os.environ['TARGET_RUN_ID'].strip()
           seen = set()
           for line in lines('Self-Healing History'):
               m = re.match(r'^ANALYSIS_ONLY \| run=(\d+) \| attempt=(\d+) \|', line)
               if m: seen.add(m.groups())
           count = 0
+          matched = False
           for line in lines('Error Logs'):
               m = re.match(r'^CI_FAILURE \| run=(\d+) \| attempt=(\d+) \|', line)
-              if not m or m.groups() in seen: continue
+              if not m: continue
               rid, attempt = m.groups()
+              if target and rid != target: continue
+              matched = True
+              if m.groups() in seen: continue
               run = github('actions/runs/' + rid)
-              if str(run['run_attempt']) != attempt or run.get('conclusion') != 'failure':
+              if str(run['run_attempt']) != attempt or run.get('conclusion') != 'failure' or run.get('status') != 'completed':
                   decision = 'STALE_OR_RESOLVED'
               else:
                   jobs = github(f'actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100')
                   # Send only fixed categories and counts, never raw logs or job names.
                   path = run.get('path','').split('@')[0].rsplit('/',1)[-1]
-                  category = {'webapp.yml':'WEB_CI','core-check.yml':'JVM_CI'}.get(path,'OTHER')
+                  category = {'webapp.yml':'WEB_CI','core-check.yml':'JVM_CI','self-healing-test.yml':'CONTROLLED_TEST'}.get(path,'OTHER')
                   evidence = {'category':category, 'failed_jobs':sum(j.get('conclusion')=='failure' for j in jobs['jobs']), 'job_list_truncated':jobs['total_count']>100}
                   prompt = ('Classify the next diagnostic step using only this metadata. Root cause is unknown. '
                             'Return JSON with exactly one key action, one of INSPECT_TEST_TRACE, INSPECT_BUILD_FAILURE, MANUAL_REVIEW. '
@@ -303,6 +334,10 @@ jobs:
               count += 1
               print(f'Analysis saved and verified: {rid}/{attempt} {decision}')
               if count >= 1: break
+          if target and not matched:
+              raise SystemExit('Target run not found in Error Logs')
+          if target and not count:
+              print('Target already analyzed; no new record created.')
           print(f'New analysis records: {count}')
           print('SELF-HEALING ANALYSIS SUCCESS!')
           PY
