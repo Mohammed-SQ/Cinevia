@@ -24,7 +24,7 @@ on:
         default: false
 
       repair_errors:
-        description: "Preview repair eligibility only (no execution)"
+        description: "Preview repair eligibility and diagnostic metadata (no execution)"
         type: boolean
         default: false
 
@@ -180,15 +180,22 @@ jobs:
               if not m: continue
               rid, attempt, action = m.groups()
               if (rid, attempt) in seen or (rid, attempt) not in failures: continue
+              if len(seen) >= 5:
+                  print('Diagnostic limit reached; remaining records deferred.')
+                  break
               seen.add((rid, attempt))
-              if action == 'MANUAL_REVIEW':
-                  print(f'{rid}/{attempt}: BLOCKED - MANUAL_REVIEW')
-                  continue
               run = get('https://api.github.com/repos/Mohammed-SQ/Cinevia/actions/runs/' + rid, {'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
               if str(run['run_attempt']) != attempt or run.get('conclusion') != 'failure' or run.get('status') != 'completed':
                   print(f'{rid}/{attempt}: BLOCKED - stale or resolved')
               else:
-                  print(f'{rid}/{attempt}: BLOCKED - root cause unverified; diagnostic evidence required')
+                  # Read structured job and step metadata only; never download raw logs.
+                  headers = {'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
+                  jobs = get(f'https://api.github.com/repos/Mohammed-SQ/Cinevia/actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100', headers)
+                  failed = [j for j in jobs['jobs'] if j.get('conclusion') == 'failure']
+                  known = {'Test': 'TEST_STEP', 'Install': 'INSTALL_STEP', 'Build': 'BUILD_STEP', 'Download the rules': 'RULE_DOWNLOAD_STEP', 'Analyze recorded failures': 'ANALYSIS_STEP', 'Generate and validate Gemini task': 'GENERATION_STEP', 'Core JVM tests': 'JVM_TEST_STEP'}
+                  categories = sorted({known.get(step.get('name'), 'OTHER_STEP') for job in failed for step in job.get('steps', []) if step.get('conclusion') == 'failure'})
+                  print(f'{rid}/{attempt}: failed jobs={len(failed)}; failed step categories={categories}; truncated={jobs.get("total_count", 0) > 100}')
+                  print(f'{rid}/{attempt}: BLOCKED - {action}; root cause unverified')
           print(f'Analysis records checked: {len(seen)}')
           print('Eligible repairs: 0')
           print('REPAIR PREVIEW SUCCESS!')
