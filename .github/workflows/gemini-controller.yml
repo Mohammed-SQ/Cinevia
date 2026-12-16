@@ -151,14 +151,40 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, json, re, urllib.request, urllib.parse
+          import urllib.error, time
           repo = 'Mohammed-SQ/Cinevia'
           with open('notion-pages.json') as f:
               pages = json.load(f)
           def request(url, headers, payload=None, method='GET'):
+              host = urllib.parse.urlsplit(url).hostname
+              service = {'api.notion.com': 'Notion', 'api.github.com': 'GitHub',
+                         'generativelanguage.googleapis.com': 'Gemini'}.get(host, 'API')
+              retryable = method == 'GET' or (service == 'Gemini' and method == 'POST')
+              attempts = 4 if retryable else 1
               req = urllib.request.Request(url, headers=headers, method=method,
                   data=json.dumps(payload).encode() if payload is not None else None)
-              with urllib.request.urlopen(req, timeout=30) as r:
-                  return json.load(r)
+              for attempt in range(1, attempts + 1):
+                  print(f'{service} {method} attempt {attempt}/{attempts}', flush=True)
+                  try:
+                      with urllib.request.urlopen(req, timeout=60) as r:
+                          return json.load(r)
+                  except urllib.error.HTTPError as e:
+                      if e.code not in (429, 500, 502, 503, 504) or attempt == attempts:
+                          raise
+                      reason = f'HTTP {e.code}'
+                      retry_after = e.headers.get('Retry-After', '') if e.headers else ''
+                  except (TimeoutError, urllib.error.URLError) as e:
+                      if attempt == attempts:
+                          raise
+                      reason = type(e).__name__
+                      retry_after = ''
+                  delay = 10 * 2 ** (attempt - 1)
+                  if retry_after.isdigit():
+                      delay = max(delay, int(retry_after))
+                  if delay > 60:
+                      raise SystemExit(f'{service}: retry deferred by server; stop this run')
+                  print(f'{service} {reason}; retrying in {delay}s', flush=True)
+                  time.sleep(delay)
           def notion(path, payload=None):
               return request('https://api.notion.com/v1/' + path, {
                   'Authorization': 'Bearer ' + os.environ['NOTION_API_TOKEN'],
