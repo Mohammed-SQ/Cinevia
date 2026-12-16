@@ -1,4 +1,3 @@
-
 name: CINEVIA Gemini Controller
 
 on:
@@ -16,6 +15,11 @@ on:
 
       detect_errors:
         description: "Detect and record failed workflow runs only"
+        type: boolean
+        default: false
+
+      analyze_errors:
+        description: "Analyze recorded failures only (no repairs)"
         type: boolean
         default: false
 
@@ -138,8 +142,87 @@ jobs:
           print("ALL 7 MEMORY PAGES FOUND!")
           PY
 
+      - name: Analyze recorded failures
+        if: inputs.analyze_errors == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os, json, re, urllib.request, urllib.parse
+          repo = 'Mohammed-SQ/Cinevia'
+          with open('notion-pages.json') as f:
+              pages = json.load(f)
+          def request(url, headers, payload=None, method='GET'):
+              req = urllib.request.Request(url, headers=headers, method=method,
+                  data=json.dumps(payload).encode() if payload is not None else None)
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.load(r)
+          def notion(path, payload=None):
+              return request('https://api.notion.com/v1/' + path, {
+                  'Authorization': 'Bearer ' + os.environ['NOTION_API_TOKEN'],
+                  'Notion-Version': '2022-06-28', 'Content-Type': 'application/json'},
+                  payload, 'PATCH' if payload is not None else 'GET')
+          def github(path):
+              return request('https://api.github.com/repos/' + repo + '/' + path, {
+                  'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                  'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
+          def lines(page):
+              cursor = None
+              while True:
+                  q = {'page_size': 100}
+                  if cursor: q['start_cursor'] = cursor
+                  data = notion('blocks/' + pages[page] + '/children?' + urllib.parse.urlencode(q))
+                  for b in data['results']:
+                      yield text(b)
+                  if not data['has_more']: break
+                  cursor = data['next_cursor']
+          def text(b):
+              return ''.join(x.get('plain_text','') for x in b.get(b['type'],{}).get('rich_text',[]))
+          seen = set()
+          for line in lines('Self-Healing History'):
+              m = re.match(r'^ANALYSIS_ONLY \| run=(\d+) \| attempt=(\d+) \|', line)
+              if m: seen.add(m.groups())
+          count = 0
+          for line in lines('Error Logs'):
+              m = re.match(r'^CI_FAILURE \| run=(\d+) \| attempt=(\d+) \|', line)
+              if not m or m.groups() in seen: continue
+              rid, attempt = m.groups()
+              run = github('actions/runs/' + rid)
+              if str(run['run_attempt']) != attempt or run.get('conclusion') != 'failure':
+                  decision = 'STALE_OR_RESOLVED'
+              else:
+                  jobs = github(f'actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100')
+                  # Send only fixed categories and counts, never raw logs or job names.
+                  path = run.get('path','').split('@')[0].rsplit('/',1)[-1]
+                  category = {'webapp.yml':'WEB_CI','core-check.yml':'JVM_CI'}.get(path,'OTHER')
+                  evidence = {'category':category, 'failed_jobs':sum(j.get('conclusion')=='failure' for j in jobs['jobs']), 'job_list_truncated':jobs['total_count']>100}
+                  prompt = ('Classify the next diagnostic step using only this metadata. Root cause is unknown. '
+                            'Return JSON with exactly one key action, one of INSPECT_TEST_TRACE, INSPECT_BUILD_FAILURE, MANUAL_REVIEW. '
+                            'Never infer a confirmed cause. Metadata: ' + json.dumps(evidence))
+                  data = request('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent',
+                      {'x-goog-api-key':os.environ['GEMINI_API_KEY'],'Content-Type':'application/json'},
+                      {'contents':[{'parts':[{'text':prompt}]}], 'generationConfig':{'responseMimeType':'application/json','maxOutputTokens':2048}}, 'POST')
+                  raw = ''.join(p.get('text','') for p in data['candidates'][0]['content']['parts'] if not p.get('thought',False))
+                  result = json.loads(raw)
+                  if not isinstance(result,dict) or set(result) != {'action'} or result['action'] not in ('INSPECT_TEST_TRACE','INSPECT_BUILD_FAILURE','MANUAL_REVIEW'):
+                      raise SystemExit('Invalid analysis response')
+                  decision = result['action']
+              message = f'ANALYSIS_ONLY | run={rid} | attempt={attempt} | {decision} | Root cause unverified | No repair executed'
+              saved = notion('blocks/' + pages['Self-Healing History'] + '/children', {'children':[{'object':'block','type':'paragraph','paragraph':{'rich_text':[{'type':'text','text':{'content':message}}]}}]})
+              if text(notion('blocks/' + saved['results'][0]['id'])) != message:
+                  raise SystemExit('Analysis verification failed')
+              seen.add((rid,attempt))
+              count += 1
+              print(f'Analysis saved and verified: {rid}/{attempt} {decision}')
+              if count >= 1: break
+          print(f'New analysis records: {count}')
+          print('SELF-HEALING ANALYSIS SUCCESS!')
+          PY
+
       - name: Detect workflow failures
-        if: inputs.detect_errors == true
+        if: inputs.detect_errors == true && inputs.analyze_errors == false
         env:
           GH_TOKEN: ${{ github.token }}
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
@@ -232,7 +315,7 @@ jobs:
           PY
 
       - name: Track existing tasks
-        if: inputs.track_tasks == true && inputs.detect_errors == false
+        if: inputs.track_tasks == true && inputs.detect_errors == false && inputs.analyze_errors == false
         env:
           GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
@@ -351,7 +434,7 @@ jobs:
           PY
 
       - name: Generate and validate Gemini task
-        if: inputs.track_tasks == false && inputs.detect_errors == false
+        if: inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: gemini-3.5-flash
@@ -513,7 +596,7 @@ jobs:
           PY
 
       - name: Assign validated task to Copilot
-        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false
+        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false
         env:
           GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
         run: |
@@ -567,7 +650,7 @@ jobs:
           echo "GEMINI TO COPILOT ASSIGNMENT SUCCESS!"
 
       - name: Save task and decision to Notion
-        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false
+        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false
         env:
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
         run: |
@@ -668,7 +751,7 @@ jobs:
           PY
 
       - name: Dry run complete
-        if: inputs.assign_task == false && inputs.track_tasks == false && inputs.detect_errors == false
+        if: inputs.assign_task == false && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false
         run: |
           echo "DRY RUN SUCCESS!"
           echo "No issue created. No task assigned."
