@@ -23,6 +23,11 @@ on:
         type: boolean
         default: false
 
+      repair_errors:
+        description: "Preview repair eligibility only (no execution)"
+        type: boolean
+        default: false
+
 permissions:
   actions: read
 
@@ -142,8 +147,56 @@ jobs:
           print("ALL 7 MEMORY PAGES FOUND!")
           PY
 
+      - name: Preview repair eligibility
+        if: inputs.repair_errors == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os, json, re, urllib.request, urllib.parse
+          with open('notion-pages.json') as f:
+              pages = json.load(f)
+          def get(url, headers):
+              with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
+                  return json.load(r)
+          def records(page):
+              cursor = None
+              while True:
+                  q = {'page_size': 100}
+                  if cursor: q['start_cursor'] = cursor
+                  data = get('https://api.notion.com/v1/blocks/' + pages[page] + '/children?' + urllib.parse.urlencode(q), {'Authorization': 'Bearer ' + os.environ['NOTION_API_TOKEN'], 'Notion-Version': '2022-06-28'})
+                  for b in data['results']:
+                      yield ''.join(t.get('plain_text','') for t in b.get(b['type'],{}).get('rich_text',[]))
+                  if not data['has_more']: break
+                  cursor = data['next_cursor']
+          failures = set()
+          for line in records('Error Logs'):
+              m = re.match(r'^CI_FAILURE \| run=(\d+) \| attempt=(\d+) \|', line)
+              if m: failures.add(m.groups())
+          seen = set()
+          for line in records('Self-Healing History'):
+              m = re.fullmatch(r'ANALYSIS_ONLY \| run=(\d+) \| attempt=(\d+) \| (MANUAL_REVIEW|INSPECT_TEST_TRACE|INSPECT_BUILD_FAILURE|STALE_OR_RESOLVED) \| Root cause unverified \| No repair executed', line)
+              if not m: continue
+              rid, attempt, action = m.groups()
+              if (rid, attempt) in seen or (rid, attempt) not in failures: continue
+              seen.add((rid, attempt))
+              if action == 'MANUAL_REVIEW':
+                  print(f'{rid}/{attempt}: BLOCKED - MANUAL_REVIEW')
+                  continue
+              run = get('https://api.github.com/repos/Mohammed-SQ/Cinevia/actions/runs/' + rid, {'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
+              if str(run['run_attempt']) != attempt or run.get('conclusion') != 'failure' or run.get('status') != 'completed':
+                  print(f'{rid}/{attempt}: BLOCKED - stale or resolved')
+              else:
+                  print(f'{rid}/{attempt}: BLOCKED - root cause unverified; diagnostic evidence required')
+          print(f'Analysis records checked: {len(seen)}')
+          print('Eligible repairs: 0')
+          print('REPAIR PREVIEW SUCCESS!')
+          print('No repair executed. No issue created. No Notion content modified.')
+          PY
+
       - name: Analyze recorded failures
-        if: inputs.analyze_errors == true
+        if: inputs.analyze_errors == true && inputs.repair_errors == false
         env:
           GH_TOKEN: ${{ github.token }}
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
@@ -248,7 +301,7 @@ jobs:
           PY
 
       - name: Detect workflow failures
-        if: inputs.detect_errors == true && inputs.analyze_errors == false
+        if: inputs.detect_errors == true && inputs.analyze_errors == false && inputs.repair_errors == false
         env:
           GH_TOKEN: ${{ github.token }}
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
@@ -341,7 +394,7 @@ jobs:
           PY
 
       - name: Track existing tasks
-        if: inputs.track_tasks == true && inputs.detect_errors == false && inputs.analyze_errors == false
+        if: inputs.track_tasks == true && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false
         env:
           GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
@@ -460,7 +513,7 @@ jobs:
           PY
 
       - name: Generate and validate Gemini task
-        if: inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false
+        if: inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: gemini-3.5-flash
@@ -622,7 +675,7 @@ jobs:
           PY
 
       - name: Assign validated task to Copilot
-        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false
+        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false
         env:
           GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
         run: |
@@ -676,7 +729,7 @@ jobs:
           echo "GEMINI TO COPILOT ASSIGNMENT SUCCESS!"
 
       - name: Save task and decision to Notion
-        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false
+        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false
         env:
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
         run: |
@@ -777,7 +830,7 @@ jobs:
           PY
 
       - name: Dry run complete
-        if: inputs.assign_task == false && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false
+        if: inputs.assign_task == false && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false
         run: |
           echo "DRY RUN SUCCESS!"
           echo "No issue created. No task assigned."
