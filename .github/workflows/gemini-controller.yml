@@ -9,12 +9,12 @@ on:
         default: false
 
       track_tasks:
-        description: "Track and validate existing tasks only"
+        description: "Track existing tasks (combine with detect_errors for monitoring)"
         type: boolean
         default: false
 
       detect_errors:
-        description: "Detect and record failed workflow runs only"
+        description: "Detect failed runs (combine with track_tasks for monitoring)"
         type: boolean
         default: false
 
@@ -90,8 +90,16 @@ jobs:
           import os, re
           target = os.environ['TARGET_RUN_ID'].strip()
           modes = ('ASSIGN_TASK', 'TRACK_TASKS', 'DETECT_ERRORS', 'ANALYZE_ERRORS', 'REPAIR_ERRORS', 'EXECUTE_REPAIR', 'VERIFY_REPAIR', 'BUDGET_STATUS', 'RESET_GEMINI_HOLD')
-          if sum(os.environ[k] == 'true' for k in modes) > 1:
-              raise SystemExit('Select only one controller mode')
+          if any(os.environ[k] not in ('true', 'false') for k in modes):
+              raise SystemExit('Invalid controller mode value')
+          selected = {k for k in modes if os.environ[k] == 'true'}
+          monitoring = selected == {'TRACK_TASKS', 'DETECT_ERRORS'}
+          if len(selected) > 1 and not monitoring:
+              raise SystemExit('Select one mode, or combine track_tasks and detect_errors only')
+          if monitoring:
+              if target:
+                  raise SystemExit('Monitoring does not accept a target run ID')
+              print('MONITORING MODE: detect errors and track tasks; no AI calls')
           controlled = sum(os.environ[k] == 'true' for k in ('EXECUTE_REPAIR', 'VERIFY_REPAIR'))
           if controlled and target != '49921217848':
               raise SystemExit('Select exactly one controlled repair mode with the authorized run ID')
@@ -1044,9 +1052,9 @@ jobs:
           PY
 
       - name: Track existing tasks
-        if: inputs.track_tasks == true && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false && inputs.reset_gemini_hold == false
+        if: inputs.track_tasks == true && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false && inputs.reset_gemini_hold == false
         env:
-          GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
         run: |
           python3 - <<'PY'
@@ -1161,6 +1169,12 @@ jobs:
               print(f'Issue #{number}: {status}')
           print('TASK TRACKING SUCCESS!')
           PY
+
+      - name: Monitoring complete
+        if: inputs.track_tasks == true && inputs.detect_errors == true
+        run: |
+          echo "MONITORING SUCCESS: error detection and task tracking completed."
+          echo "No Gemini request, Copilot assignment, repair, merge or deployment performed."
 
       - name: Generate and validate Gemini task
         if: inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false && inputs.reset_gemini_hold == false
