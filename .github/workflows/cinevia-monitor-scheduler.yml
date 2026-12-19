@@ -35,7 +35,20 @@ jobs:
               data = json.loads(subprocess.check_output(['gh', 'api', path], timeout=15))
               if not isinstance(data.get('total_count'), int):
                   raise SystemExit('Unexpected workflow run response; no dispatch')
+              print(f"CHECK STATUS: {status}; total_count={data['total_count']}")
+
               if data['total_count']:
+                  for run in data.get('workflow_runs', []):
+                      print(json.dumps({
+                          'id': run.get('id'),
+                          'status': run.get('status'),
+                          'conclusion': run.get('conclusion'),
+                          'branch': run.get('head_branch'),
+                          'created_at': run.get('created_at'),
+                          'updated_at': run.get('updated_at'),
+                          'url': run.get('html_url')
+                      }, indent=2))
+              
                   print('MONITOR DISPATCH SKIPPED: controller already active')
                   raise SystemExit(0)
 
