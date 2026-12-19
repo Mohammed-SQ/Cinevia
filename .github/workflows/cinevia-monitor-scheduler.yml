@@ -1,0 +1,53 @@
+name: CINEVIA Monitor Scheduler
+
+# Stage 16B: manual bridge only. Enable cron in a separate reviewed change.
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: '7,22,37,52 * * * *'
+
+permissions:
+  actions: write
+
+concurrency:
+  group: cinevia-monitor-scheduler
+  cancel-in-progress: false
+
+jobs:
+  dispatch-monitor:
+    if: github.repository == 'Mohammed-SQ/Cinevia' && github.ref == 'refs/heads/samsung-remote-fix' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.CINEVIA_MONITOR_ENABLED == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Dispatch monitoring only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+
+          root = 'repos/Mohammed-SQ/Cinevia/actions/workflows/gemini-controller.yml'
+          branch = 'automation-controller'
+          # Avoid displacing an already queued controller run. The controller's
+          # own concurrency group still serializes execution if a race occurs.
+          for status in ('queued', 'in_progress', 'waiting', 'pending', 'requested'):
+              path = f'{root}/runs?branch={branch}&status={status}&per_page=1'
+              data = json.loads(subprocess.check_output(['gh', 'api', path], timeout=15))
+              if not isinstance(data.get('total_count'), int):
+                  raise SystemExit('Unexpected workflow run response; no dispatch')
+              if data['total_count']:
+                  print('MONITOR DISPATCH SKIPPED: controller already active')
+                  raise SystemExit(0)
+
+          payload = {'ref': branch, 'inputs': {
+              'track_tasks': 'true', 'detect_errors': 'true',
+              'assign_task': 'false', 'analyze_errors': 'false',
+              'repair_errors': 'false', 'execute_repair': 'false',
+              'verify_repair': 'false', 'budget_status': 'false',
+              'reset_gemini_hold': 'false', 'target_run_id': ''}}
+          # No automatic POST retry: a timeout may mean dispatch succeeded.
+          subprocess.run(['gh', 'api', '--method', 'POST', root + '/dispatches',
+                          '--input', '-'], input=json.dumps(payload).encode(),
+                         check=True, timeout=25)
+          print('MONITOR DISPATCH ACCEPTED; inspect the separate controller run for its result.')
+          PY
