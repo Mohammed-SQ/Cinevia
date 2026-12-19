@@ -43,6 +43,11 @@ on:
         type: boolean
         default: false
 
+      reset_gemini_hold:
+        description: "Reset Gemini manual hold only (kill switch must be off; no AI calls)"
+        type: boolean
+        default: false
+
       repair_errors:
         description: "Preview repair eligibility and diagnostic metadata (no execution)"
         type: boolean
@@ -79,11 +84,12 @@ jobs:
           TRACK_TASKS: ${{ inputs.track_tasks }}
           DETECT_ERRORS: ${{ inputs.detect_errors }}
           BUDGET_STATUS: ${{ inputs.budget_status }}
+          RESET_GEMINI_HOLD: ${{ inputs.reset_gemini_hold }}
         run: |
           python3 - <<'PY'
           import os, re
           target = os.environ['TARGET_RUN_ID'].strip()
-          modes = ('ASSIGN_TASK', 'TRACK_TASKS', 'DETECT_ERRORS', 'ANALYZE_ERRORS', 'REPAIR_ERRORS', 'EXECUTE_REPAIR', 'VERIFY_REPAIR', 'BUDGET_STATUS')
+          modes = ('ASSIGN_TASK', 'TRACK_TASKS', 'DETECT_ERRORS', 'ANALYZE_ERRORS', 'REPAIR_ERRORS', 'EXECUTE_REPAIR', 'VERIFY_REPAIR', 'BUDGET_STATUS', 'RESET_GEMINI_HOLD')
           if sum(os.environ[k] == 'true' for k in modes) > 1:
               raise SystemExit('Select only one controller mode')
           controlled = sum(os.environ[k] == 'true' for k in ('EXECUTE_REPAIR', 'VERIFY_REPAIR'))
@@ -209,6 +215,11 @@ jobs:
           import urllib.parse
           import urllib.request
           import uuid
+          import time
+          import math
+          import http.client
+          import urllib.error
+          from email.utils import parsedate_to_datetime
           from datetime import datetime, timedelta, timezone
 
           REPO = 'Mohammed-SQ/Cinevia'
@@ -318,6 +329,7 @@ jobs:
               _, lines = read_budget()
               day = today()
               show(counts(lines, day), day)
+              show_cooldown(cooldown_state(lines)[0])
               print('BUDGET STATUS SUCCESS!', flush=True)
 
           def active_assignments():
@@ -333,7 +345,9 @@ jobs:
                       and (i['title'].startswith('CINEVIA AI: ') or
                            i['title'].startswith('CINEVIA controlled repair: run '))]
 
-          def reserve(kind):
+          def reserve(kind, *, guarded_gemini=False):
+              if kind == 'GEMINI' and not guarded_gemini:
+                  raise RuntimeError('Gemini must use the shared cooldown guard')
               if kind not in LIMITS:
                   raise RuntimeError('Unknown budget category')
               if not enabled():
@@ -368,6 +382,182 @@ jobs:
               print(f'BUDGET RESERVED: {kind}', flush=True)
               show(used, day)
 
+          # Shared Gemini circuit breaker. Only this function sends Gemini requests.
+          # START is persisted before network I/O; a missing RESULT blocks future calls.
+          # All state lives in the existing Budget & Limits ledger, across runs and days.
+          COOLDOWN_DELAYS = (300, 1800, 3600, 7200, 14400)
+          COOLDOWN_PREFIX = 'GEMINI_COOLDOWN_V1 | '
+          COOLDOWN_ID = r'[0-9a-f]{32}'
+          TRANSIENT_CODES = {408, 429, 500, 502, 503, 504}
+
+
+          def now_epoch():
+              return int(time.time())
+
+
+          def cooldown_state(lines):
+              state = {'status': 'READY', 'streak': 0, 'until': 0, 'id': '', 'reason': 'NONE'}
+              ids, runs = set(), set()
+              for line in lines:
+                  if not line.startswith('GEMINI_COOLDOWN'):
+                      continue
+                  if not line.startswith(COOLDOWN_PREFIX):
+                      raise RuntimeError('Unknown cooldown record; manual review required')
+                  record = line[len(COOLDOWN_PREFIX):]
+                  start = re.fullmatch(r'START \| id=(' + COOLDOWN_ID + r') \| run=([1-9][0-9]*) \| attempt=([1-9][0-9]*)', record)
+                  result = re.fullmatch(r'RESULT \| id=(' + COOLDOWN_ID + r') \| status=(READY|WAIT|HOLD) \| streak=([0-5]) \| until=([0-9]{1,12}) \| reason=([A-Z0-9_]+)', record)
+                  reset = re.fullmatch(r'RESET \| id=(' + COOLDOWN_ID + r')', record)
+                  if start:
+                      ident, run, attempt = start.groups()
+                      if ident in ids or (run, attempt) in runs or state['status'] in ('PENDING', 'HOLD'):
+                          raise RuntimeError('Invalid cooldown start; manual review required')
+                      ids.add(ident)
+                      runs.add((run, attempt))
+                      state.update(status='PENDING', id=ident, until=0, reason='UNCONFIRMED_RESULT')
+                  elif result:
+                      ident, status, streak, until, reason = result.groups()
+                      streak, until = int(streak), int(until)
+                      expected = min(5, state['streak'] + 1)
+                      valid = ((status == 'READY' and streak == 0 and until == 0 and reason == 'SUCCESS') or
+                               (status == 'WAIT' and streak == expected and until > 0 and reason in
+                                {'HTTP_' + str(c) for c in TRANSIENT_CODES} | {'NETWORK', 'INVALID_JSON'}) or
+                               (status == 'HOLD' and streak == expected and until == 0 and
+                                (re.fullmatch(r'HTTP_[1-5][0-9]{2}', reason) or reason == 'RETRY_DELAY_UNSUPPORTED')))
+                      if state['status'] != 'PENDING' or ident != state['id'] or not valid:
+                          raise RuntimeError('Invalid cooldown result; manual review required')
+                      state.update(status=status, streak=streak, until=until, reason=reason)
+                  elif reset:
+                      if state['status'] not in ('PENDING', 'HOLD') or reset[1] != state['id']:
+                          raise RuntimeError('Invalid cooldown reset; manual review required')
+                      state.update(status='READY', streak=0, until=0, reason='MANUAL_RESET')
+                  else:
+                      raise RuntimeError('Malformed cooldown record; manual review required')
+              return state, runs
+
+
+          def show_cooldown(state):
+              status = state['status']
+              if status == 'WAIT':
+                  remaining = max(0, state['until'] - now_epoch())
+                  until = datetime.fromtimestamp(state['until'], RIYADH).isoformat()
+                  print(f'GEMINI COOLDOWN: {"WAIT" if remaining else "READY TO RETRY"}; remaining={remaining}s; until={until}; failure_streak={state["streak"]}; reason={state["reason"]}', flush=True)
+              else:
+                  print(f'GEMINI COOLDOWN: {status}; failure_streak={state["streak"]}; reason={state["reason"]}', flush=True)
+
+
+          def check_cooldown(lines, run, attempt):
+              state, runs = cooldown_state(lines)
+              if state['status'] in ('PENDING', 'HOLD'):
+                  raise BudgetBlocked('Gemini manual review required: ' + state['reason'])
+              if state['status'] == 'WAIT' and now_epoch() < state['until']:
+                  show_cooldown(state)
+                  raise BudgetBlocked('Gemini cooldown active; no new request reserved')
+              if (run, attempt) in runs:
+                  raise BudgetBlocked('Gemini already attempted in this workflow run attempt')
+              return state
+
+
+          def reset_cooldown():
+              # Only an explicit maintenance run with the kill switch OFF can clear a hold.
+              # Ordinary transient cooldowns cannot be bypassed by this mode.
+              if enabled():
+                  raise SystemExit('Set CINEVIA_AI_ENABLED=false before manual cooldown reset')
+              page, lines = read_budget()
+              state, _ = cooldown_state(lines)
+              if state['status'] not in ('PENDING', 'HOLD'):
+                  print('No manual Gemini hold to reset; no changes made.')
+                  return
+              append_verified(page, COOLDOWN_PREFIX + 'RESET | id=' + state['id'])
+              print('GEMINI MANUAL HOLD RESET; budget unchanged; no AI request sent.', flush=True)
+
+
+          def provider_delay(error):
+              # Retry-After may be seconds or an HTTP date; Google may also return RetryInfo.
+              # Never print the error body or headers. An extreme delay requires review.
+              delays = [0]
+              value = error.headers.get('Retry-After', '').strip() if error.headers else ''
+              if value:
+                  try:
+                      if re.fullmatch(r'[0-9]+', value):
+                          delays.append(int(value))
+                      else:
+                          dt = parsedate_to_datetime(value)
+                          if dt.tzinfo is None:
+                              dt = dt.replace(tzinfo=timezone.utc)
+                          delays.append(max(0, math.ceil(dt.timestamp() - time.time())))
+                  except (ValueError, TypeError, OverflowError):
+                      pass
+              try:
+                  body = json.loads(error.read(65536))
+                  details = body.get('error', {}).get('details', [])
+                  for detail in details:
+                      if isinstance(detail, dict) and detail.get('@type') == 'type.googleapis.com/google.rpc.RetryInfo':
+                          value = detail.get('retryDelay', '')
+                          if isinstance(value, str) and re.fullmatch(r'[0-9]+(?:\.[0-9]{1,9})?s', value):
+                              delays.append(math.ceil(float(value[:-1])))
+              except (ValueError, TypeError, AttributeError, OverflowError, OSError, http.client.HTTPException):
+                  pass
+              return max(delays)
+
+
+          class NoGeminiRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+
+          def gemini_request(req):
+              # Both generation and analysis share the same persisted guard.
+              if not enabled():
+                  raise BudgetBlocked('Kill switch is off; no new AI requests')
+              url = urllib.parse.urlsplit(req.full_url)
+              if (url.scheme != 'https' or url.netloc != 'generativelanguage.googleapis.com' or
+                      not re.fullmatch(r'/v1beta/models/[A-Za-z0-9._-]+:generateContent', url.path) or
+                      url.query or url.fragment or req.get_method() != 'POST'):
+                  raise RuntimeError('Unexpected Gemini request destination')
+              run, attempt = os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT']
+              if not re.fullmatch(r'[1-9][0-9]*', run) or not re.fullmatch(r'[1-9][0-9]*', attempt):
+                  raise RuntimeError('Invalid workflow identity')
+              page, lines = read_budget()
+              state = check_cooldown(lines, run, attempt)
+              day = today()
+              reserve('GEMINI', guarded_gemini=True)
+              ident = uuid.uuid4().hex
+              append_verified(page, COOLDOWN_PREFIX + f'START | id={ident} | run={run} | attempt={attempt}')
+              # If interrupted or if a state write is uncertain, PENDING remains fail-closed.
+              if today() != day:
+                  raise BudgetBlocked('Day changed before Gemini call; manual cooldown review required')
+              print('Gemini API attempt 1/1', flush=True)
+              status, reason, delay, data = 'READY', 'SUCCESS', 0, None
+              try:
+                  with urllib.request.build_opener(NoGeminiRedirect()).open(req, timeout=60) as response:
+                      data = json.load(response)
+                      if not isinstance(data, dict) or 'error' in data:
+                          raise ValueError('Unexpected Gemini response envelope')
+              except urllib.error.HTTPError as error:
+                  reason = f'HTTP_{error.code}'
+                  status = 'WAIT' if error.code in TRANSIENT_CODES else 'HOLD'
+                  if status == 'WAIT':
+                      delay = provider_delay(error)
+                      if error.code == 429:
+                          delay = max(delay, 1800)
+                      if delay > 365 * 86400:
+                          status, reason = 'HOLD', 'RETRY_DELAY_UNSUPPORTED'
+                  error.close()
+              except (OSError, http.client.HTTPException):
+                  status, reason = 'WAIT', 'NETWORK'
+              except (ValueError, UnicodeError):
+                  status, reason = 'WAIT', 'INVALID_JSON'
+              streak = 0 if status == 'READY' else min(5, state['streak'] + 1)
+              until = 0
+              if status == 'WAIT':
+                  delay = max(delay, COOLDOWN_DELAYS[streak - 1])
+                  until = math.ceil(time.time()) + delay
+              append_verified(page, COOLDOWN_PREFIX + f'RESULT | id={ident} | status={status} | streak={streak} | until={until} | reason={reason}')
+              show_cooldown({'status': status, 'streak': streak, 'until': until, 'reason': reason})
+              if status != 'READY':
+                  raise BudgetBlocked('Gemini ' + reason + '; ' + ('cooldown saved' if status == 'WAIT' else 'manual review required'))
+              return data
+
           if __name__ == '__main__':
               import sys
               if len(sys.argv) != 2:
@@ -375,6 +565,8 @@ jobs:
               try:
                   if sys.argv[1] == 'status':
                       status()
+                  elif sys.argv[1] == 'reset-hold':
+                      reset_cooldown()
                   else:
                       reserve(sys.argv[1])
               except BudgetBlocked as e:
@@ -383,13 +575,19 @@ jobs:
           PY
 
       - name: Show daily budget
-        if: inputs.budget_status == true
+        if: inputs.budget_status == true && inputs.reset_gemini_hold == false
         env:
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
         run: python3 cinevia_budget.py status
 
+      - name: Reset Gemini manual hold
+        if: inputs.reset_gemini_hold == true
+        env:
+          NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
+        run: python3 cinevia_budget.py reset-hold
+
       - name: Verify controlled repair and save result
-        if: inputs.verify_repair == true && inputs.budget_status == false
+        if: inputs.verify_repair == true && inputs.budget_status == false && inputs.reset_gemini_hold == false
         env:
           TARGET_RUN_ID: ${{ inputs.target_run_id }}
           GH_TOKEN: ${{ github.token }}
@@ -524,7 +722,7 @@ jobs:
           PY
 
       - name: Assign controlled repair
-        if: inputs.execute_repair == true && inputs.verify_repair == false && inputs.budget_status == false
+        if: inputs.execute_repair == true && inputs.verify_repair == false && inputs.budget_status == false && inputs.reset_gemini_hold == false
         env:
           TARGET_RUN_ID: ${{ inputs.target_run_id }}
           GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
@@ -572,7 +770,7 @@ jobs:
           PY
 
       - name: Preview repair eligibility
-        if: inputs.repair_errors == true && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
+        if: inputs.repair_errors == true && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false && inputs.reset_gemini_hold == false
         env:
           TARGET_RUN_ID: ${{ inputs.target_run_id }}
           GH_TOKEN: ${{ github.token }}
@@ -632,7 +830,7 @@ jobs:
           PY
 
       - name: Analyze recorded failures
-        if: inputs.analyze_errors == true && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
+        if: inputs.analyze_errors == true && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false && inputs.reset_gemini_hold == false
         env:
           TARGET_RUN_ID: ${{ inputs.target_run_id }}
           GH_TOKEN: ${{ github.token }}
@@ -642,7 +840,7 @@ jobs:
           python3 - <<'PY'
           import os, json, re, urllib.request, urllib.parse
           import urllib.error, time
-          from cinevia_budget import reserve, BudgetBlocked
+          from cinevia_budget import gemini_request, BudgetBlocked
           repo = 'Mohammed-SQ/Cinevia'
           with open('notion-pages.json') as f:
               pages = json.load(f)
@@ -650,17 +848,16 @@ jobs:
               host = urllib.parse.urlsplit(url).hostname
               service = {'api.notion.com': 'Notion', 'api.github.com': 'GitHub',
                          'generativelanguage.googleapis.com': 'Gemini'}.get(host, 'API')
-              retryable = method == 'GET' or (service == 'Gemini' and method == 'POST')
-              attempts = 4 if retryable else 1
               req = urllib.request.Request(url, headers=headers, method=method,
                   data=json.dumps(payload).encode() if payload is not None else None)
+              if service == 'Gemini' and method == 'POST':
+                  try:
+                      return gemini_request(req)
+                  except BudgetBlocked as e:
+                      print('BUDGET PAUSE: ' + str(e), flush=True)
+                      raise SystemExit(0)
+              attempts = 4 if method == 'GET' else 1
               for attempt in range(1, attempts + 1):
-                  if service == 'Gemini' and method == 'POST':
-                      try:
-                          reserve('GEMINI')
-                      except BudgetBlocked as e:
-                          print('BUDGET PAUSE: ' + str(e))
-                          raise SystemExit(0)
                   print(f'{service} {method} attempt {attempt}/{attempts}', flush=True)
                   try:
                       with urllib.request.urlopen(req, timeout=60) as r:
@@ -754,7 +951,7 @@ jobs:
           PY
 
       - name: Detect workflow failures
-        if: inputs.detect_errors == true && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
+        if: inputs.detect_errors == true && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false && inputs.reset_gemini_hold == false
         env:
           GH_TOKEN: ${{ github.token }}
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
@@ -847,7 +1044,7 @@ jobs:
           PY
 
       - name: Track existing tasks
-        if: inputs.track_tasks == true && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
+        if: inputs.track_tasks == true && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false && inputs.reset_gemini_hold == false
         env:
           GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
@@ -966,7 +1163,7 @@ jobs:
           PY
 
       - name: Generate and validate Gemini task
-        if: inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
+        if: inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false && inputs.reset_gemini_hold == false
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: gemini-3.5-flash
@@ -976,9 +1173,7 @@ jobs:
           import os
           import json
           import urllib.request
-          import urllib.error
-          import time
-          from cinevia_budget import reserve, BudgetBlocked
+          from cinevia_budget import gemini_request, BudgetBlocked
 
           key = os.environ["GEMINI_API_KEY"]
           model = os.environ["GEMINI_MODEL"]
@@ -1064,34 +1259,13 @@ jobs:
               method="POST"
           )
 
-          for attempt in range(1, 5):
-              try:
-                  reserve('GEMINI')
-              except BudgetBlocked as e:
-                  print('BUDGET PAUSE: ' + str(e))
-                  with open('task.json', 'w') as f:
-                      json.dump({'skip': True, 'reason': 'budget pause'}, f)
-                  raise SystemExit(0)
-              try:
-                  print(f"Gemini API attempt {attempt}/4")
-
-                  with urllib.request.urlopen(
-                      request, timeout=60
-                  ) as response:
-                      data = json.load(response)
-
-                  break
-
-              except urllib.error.HTTPError as e:
-                  if e.code not in (429, 500, 502, 503, 504):
-                      raise
-
-                  if attempt == 4:
-                      raise
-
-                  delay = 10 * (2 ** (attempt - 1))
-                  print(f"Gemini HTTP {e.code}. Retrying in {delay}s...")
-                  time.sleep(delay)
+          try:
+              data = gemini_request(request)
+          except BudgetBlocked as e:
+              print('BUDGET PAUSE: ' + str(e), flush=True)
+              with open('task.json', 'w') as f:
+                  json.dump({'skip': True, 'reason': 'budget pause'}, f)
+              raise SystemExit(0)
 
           parts = data["candidates"][0]["content"]["parts"]
 
@@ -1137,7 +1311,7 @@ jobs:
           PY
 
       - name: Assign validated task to Copilot
-        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
+        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false && inputs.reset_gemini_hold == false
         env:
           GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
@@ -1200,7 +1374,7 @@ jobs:
           echo "GEMINI TO COPILOT ASSIGNMENT SUCCESS!"
 
       - name: Save task and decision to Notion
-        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
+        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false && inputs.reset_gemini_hold == false
         env:
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
         run: |
@@ -1301,10 +1475,10 @@ jobs:
           PY
 
       - name: Dry run complete
-        if: inputs.assign_task == false && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
+        if: inputs.assign_task == false && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false && inputs.reset_gemini_hold == false
         run: |
           if jq -e '.reason == "budget pause"' task.json > /dev/null; then
-            echo "DRY RUN PAUSED BY BUDGET OR KILL SWITCH"
+            echo "DRY RUN PAUSED BY BUDGET, KILL SWITCH OR GEMINI COOLDOWN"
           else
             echo "DRY RUN SUCCESS!"
           fi
