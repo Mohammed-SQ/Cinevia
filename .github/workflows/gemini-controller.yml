@@ -840,6 +840,7 @@ jobs:
       - name: Analyze recorded failures
         if: inputs.analyze_errors == true && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false && inputs.reset_gemini_hold == false
         env:
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           TARGET_RUN_ID: ${{ inputs.target_run_id }}
           GH_TOKEN: ${{ github.token }}
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
@@ -934,7 +935,7 @@ jobs:
                   prompt = ('Classify the next diagnostic step using only this metadata. Root cause is unknown. '
                             'Return JSON with exactly one key action, one of INSPECT_TEST_TRACE, INSPECT_BUILD_FAILURE, MANUAL_REVIEW. '
                             'Never infer a confirmed cause. Metadata: ' + json.dumps(evidence))
-                  data = request('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent',
+                  data = request(f"https://generativelanguage.googleapis.com/v1beta/models/{os.environ['GEMINI_MODEL']}:generateContent",
                       {'x-goog-api-key':os.environ['GEMINI_API_KEY'],'Content-Type':'application/json'},
                       {'contents':[{'parts':[{'text':prompt}]}], 'generationConfig':{'responseMimeType':'application/json','maxOutputTokens':2048}}, 'POST')
                   raw = ''.join(p.get('text','') for p in data['candidates'][0]['content']['parts'] if not p.get('thought',False))
@@ -1180,7 +1181,7 @@ jobs:
         if: inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false && inputs.reset_gemini_hold == false
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: gemini-3.5-flash
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
         run: |
           python3 - <<'PY'
