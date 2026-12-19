@@ -38,6 +38,11 @@ on:
         type: boolean
         default: false
 
+      budget_status:
+        description: "Show daily budget and initialize policy (no AI calls)"
+        type: boolean
+        default: false
+
       repair_errors:
         description: "Preview repair eligibility and diagnostic metadata (no execution)"
         type: boolean
@@ -59,6 +64,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: ai-automation
     timeout-minutes: 10
+    env:
+      CINEVIA_AI_ENABLED: ${{ vars.CINEVIA_AI_ENABLED }}
 
     steps:
       - name: Validate target selection
@@ -68,13 +75,19 @@ jobs:
           REPAIR_ERRORS: ${{ inputs.repair_errors }}
           EXECUTE_REPAIR: ${{ inputs.execute_repair }}
           VERIFY_REPAIR: ${{ inputs.verify_repair }}
-          OTHER_MODES: ${{ inputs.assign_task || inputs.track_tasks || inputs.detect_errors || inputs.analyze_errors || inputs.repair_errors }}
+          ASSIGN_TASK: ${{ inputs.assign_task }}
+          TRACK_TASKS: ${{ inputs.track_tasks }}
+          DETECT_ERRORS: ${{ inputs.detect_errors }}
+          BUDGET_STATUS: ${{ inputs.budget_status }}
         run: |
           python3 - <<'PY'
           import os, re
           target = os.environ['TARGET_RUN_ID'].strip()
+          modes = ('ASSIGN_TASK', 'TRACK_TASKS', 'DETECT_ERRORS', 'ANALYZE_ERRORS', 'REPAIR_ERRORS', 'EXECUTE_REPAIR', 'VERIFY_REPAIR', 'BUDGET_STATUS')
+          if sum(os.environ[k] == 'true' for k in modes) > 1:
+              raise SystemExit('Select only one controller mode')
           controlled = sum(os.environ[k] == 'true' for k in ('EXECUTE_REPAIR', 'VERIFY_REPAIR'))
-          if controlled and (controlled != 1 or target != '49921217848' or os.environ['OTHER_MODES'] == 'true'):
+          if controlled and target != '49921217848':
               raise SystemExit('Select exactly one controlled repair mode with the authorized run ID')
           if target and not re.fullmatch(r'[1-9][0-9]{0,19}', target):
               raise SystemExit('Invalid target run ID')
@@ -186,8 +199,197 @@ jobs:
           print("ALL 7 MEMORY PAGES FOUND!")
           PY
 
+      - name: Prepare budget guard
+        run: |
+          cat > cinevia_budget.py <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import urllib.parse
+          import urllib.request
+          import uuid
+          from datetime import datetime, timedelta, timezone
+
+          REPO = 'Mohammed-SQ/Cinevia'
+          PAGE_ID = '4363d6eb120080e99575fdcd497ee994'
+          LIMITS = {'GEMINI': 20, 'COPILOT': 10, 'REPAIR': 2}
+          RIYADH = timezone(timedelta(hours=3))
+          POLICY = ('BUDGET_POLICY_V1 | Asia/Riyadh midnight | Gemini=20 attempts/day | '
+                    'Copilot=10 assignment attempts/day including repairs | Repair=2/day | '
+                    'One open controller assignment at a time | No AI fallback | '
+                    'No automatic merge or deploy | Reservations counted before requests')
+          ENTRY = re.compile(r'^BUDGET_RESERVATION_V1 \| day=(\d{4}-\d{2}-\d{2}) \| '
+                             r'kind=(GEMINI|COPILOT|REPAIR) \| run=([1-9][0-9]*) \| '
+                             r'attempt=([1-9][0-9]*) \| id=([0-9a-f]{32})$')
+
+          class BudgetBlocked(Exception):
+              pass
+
+          def today():
+              return datetime.now(RIYADH).date().isoformat()
+
+          def enabled():
+              return os.environ.get('CINEVIA_AI_ENABLED', '').strip().lower() == 'true'
+
+          def notion(path, payload=None):
+              req = urllib.request.Request('https://api.notion.com/v1/' + path,
+                  headers={'Authorization': 'Bearer ' + os.environ['NOTION_API_TOKEN'],
+                           'Notion-Version': '2022-06-28', 'Content-Type': 'application/json'},
+                  data=json.dumps(payload).encode() if payload is not None else None,
+                  method='PATCH' if payload is not None else 'GET')
+              # Never retry a write automatically: a timeout may mean it already succeeded.
+              with urllib.request.urlopen(req, timeout=25) as response:
+                  return json.load(response)
+
+          def page_id():
+              with open('notion-pages.json') as f:
+                  page = json.load(f)['Budget & Limits']
+              if page.replace('-', '').lower() != PAGE_ID:
+                  raise RuntimeError('Unexpected budget destination; no spending allowed')
+              return page
+
+          def text(block):
+              return ''.join(t.get('plain_text', '') for t in block.get(block['type'], {}).get('rich_text', []))
+
+          def ledger(page):
+              cursor = None
+              seen = set()
+              lines = []
+              for _ in range(100):
+                  q = {'page_size': 100}
+                  if cursor:
+                      q['start_cursor'] = cursor
+                  data = notion(f'blocks/{page}/children?' + urllib.parse.urlencode(q))
+                  lines.extend(text(b) for b in data['results'])
+                  if not data['has_more']:
+                      return lines
+                  cursor = data['next_cursor']
+                  if not cursor or cursor in seen:
+                      raise RuntimeError('Invalid budget pagination')
+                  seen.add(cursor)
+              raise RuntimeError('Budget ledger scan limit reached; no spending allowed')
+
+          def append_verified(page, message):
+              data = notion(f'blocks/{page}/children', {'children': [{'object': 'block',
+                  'type': 'paragraph', 'paragraph': {'rich_text': [{'type': 'text',
+                  'text': {'content': message}}]}}]})
+              block_id = data['results'][0]['id']
+              if text(notion('blocks/' + block_id)) != message:
+                  raise RuntimeError('Budget write verification failed; no spending allowed')
+
+          def counts(lines, day):
+              used = dict.fromkeys(LIMITS, 0)
+              ids = set()
+              for line in lines:
+                  if not line.startswith('BUDGET_RESERVATION'):
+                      continue
+                  m = ENTRY.fullmatch(line)
+                  if not m:
+                      raise RuntimeError('Malformed budget reservation; no spending allowed')
+                  date, kind, _, _, ident = m.groups()
+                  if ident in ids:
+                      raise RuntimeError('Duplicate budget reservation; no spending allowed')
+                  ids.add(ident)
+                  if date != day:
+                      continue
+                  used[kind] += 1
+                  if kind == 'REPAIR':
+                      used['COPILOT'] += 1
+              return used
+
+          def read_budget():
+              page = page_id()
+              lines = ledger(page)
+              policies = [line for line in lines if line.startswith('BUDGET_POLICY')]
+              if policies and policies != [POLICY]:
+                  raise RuntimeError('Budget policy mismatch; manual review required')
+              if not policies:
+                  append_verified(page, POLICY)
+              return page, lines
+
+          def show(used, day):
+              print(f'BUDGET DAY (Asia/Riyadh): {day}', flush=True)
+              for kind, limit in LIMITS.items():
+                  print(f'{kind}: used {used[kind]}/{limit}; remaining {max(0, limit-used[kind])}', flush=True)
+              print('AI KILL SWITCH: ' + ('ENABLED (new requests allowed)' if enabled() else 'STOPPED (no new AI requests)'), flush=True)
+
+          def status():
+              _, lines = read_budget()
+              day = today()
+              show(counts(lines, day), day)
+              print('BUDGET STATUS SUCCESS!', flush=True)
+
+          def active_assignments():
+              # Conservative: an open controller-owned issue occupies the single slot,
+              # even if a draft PR exists. Never infer agent completion from a draft.
+              # Read all pages; a failed or malformed query blocks new assignments.
+              raw = subprocess.check_output(['gh', 'api', '--paginate', '--slurp',
+                  f'repos/{REPO}/issues?state=open&per_page=100'], timeout=45)
+              pages = json.loads(raw)
+              if not isinstance(pages, list) or any(not isinstance(p, list) for p in pages):
+                  raise RuntimeError('Unexpected issue list')
+              return [i['number'] for p in pages for i in p if 'pull_request' not in i
+                      and (i['title'].startswith('CINEVIA AI: ') or
+                           i['title'].startswith('CINEVIA controlled repair: run '))]
+
+          def reserve(kind):
+              if kind not in LIMITS:
+                  raise RuntimeError('Unknown budget category')
+              if not enabled():
+                  raise BudgetBlocked('Kill switch is off; no new AI requests')
+              page, lines = read_budget()
+              day = today()
+              used = counts(lines, day)
+              if used[kind] >= LIMITS[kind]:
+                  raise BudgetBlocked(f'{kind} daily limit reached ({used[kind]}/{LIMITS[kind]})')
+              if kind == 'REPAIR' and used['COPILOT'] >= LIMITS['COPILOT']:
+                  raise BudgetBlocked('Copilot daily limit reached; repairs share this limit')
+              if kind in ('COPILOT', 'REPAIR'):
+                  active = active_assignments()
+                  if active:
+                      raise BudgetBlocked('One-open-task limit: existing controller issue(s) ' + ', '.join(map(str, active)))
+              run = os.environ['GITHUB_RUN_ID']
+              attempt = os.environ['GITHUB_RUN_ATTEMPT']
+              if not re.fullmatch(r'[1-9][0-9]*', run) or not re.fullmatch(r'[1-9][0-9]*', attempt):
+                  raise RuntimeError('Invalid workflow identity')
+              if today() != day:
+                  raise BudgetBlocked('Day changed during reservation; try a new run')
+              message = (f'BUDGET_RESERVATION_V1 | day={day} | kind={kind} | run={run} | '
+                         f'attempt={attempt} | id={uuid.uuid4().hex}')
+              append_verified(page, message)
+              # A reservation is never refunded automatically, even on an API error.
+              # If midnight passed during the write, stop rather than charge the wrong day.
+              if today() != day:
+                  raise BudgetBlocked('Day changed after reservation; no external request sent')
+              used[kind] += 1
+              if kind == 'REPAIR':
+                  used['COPILOT'] += 1
+              print(f'BUDGET RESERVED: {kind}', flush=True)
+              show(used, day)
+
+          if __name__ == '__main__':
+              import sys
+              if len(sys.argv) != 2:
+                  raise SystemExit('Expected status or budget category')
+              try:
+                  if sys.argv[1] == 'status':
+                      status()
+                  else:
+                      reserve(sys.argv[1])
+              except BudgetBlocked as e:
+                  print('BUDGET PAUSE: ' + str(e), flush=True)
+                  raise SystemExit(75)
+          PY
+
+      - name: Show daily budget
+        if: inputs.budget_status == true
+        env:
+          NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
+        run: python3 cinevia_budget.py status
+
       - name: Verify controlled repair and save result
-        if: inputs.verify_repair == true
+        if: inputs.verify_repair == true && inputs.budget_status == false
         env:
           TARGET_RUN_ID: ${{ inputs.target_run_id }}
           GH_TOKEN: ${{ github.token }}
@@ -322,13 +524,15 @@ jobs:
           PY
 
       - name: Assign controlled repair
-        if: inputs.execute_repair == true && inputs.verify_repair == false
+        if: inputs.execute_repair == true && inputs.verify_repair == false && inputs.budget_status == false
         env:
           TARGET_RUN_ID: ${{ inputs.target_run_id }}
           GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
+          NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
         run: |
           python3 - <<'PY'
           import os,json,base64,subprocess
+          from cinevia_budget import reserve, BudgetBlocked
           repo='Mohammed-SQ/Cinevia'
           rid=os.environ['TARGET_RUN_ID'].strip()
           if rid != '49921217848': raise SystemExit('Only the controlled test is authorized')
@@ -357,13 +561,18 @@ jobs:
               print('Repair already requested; no duplicate assignment.')
               raise SystemExit(0)
           payload={'title':title,'body':'Fix only automation-tests/repair_test.py: replace return a - b with return a + b. Preserve all other lines including assertions. Open a draft PR targeting automation-sandbox. Do not change workflows, access secrets, merge or deploy.','assignees':['copilot-swe-agent[bot]'],'agent_assignment':{'target_repo':repo,'base_branch':'automation-sandbox','custom_instructions':'Only the controlled fixture may change.','custom_agent':'','model':''}}
+          try:
+              reserve('REPAIR')
+          except BudgetBlocked as e:
+              print('BUDGET PAUSE: ' + str(e))
+              raise SystemExit(0)
           result=json.loads(subprocess.check_output(['gh','api','--method','POST','-H','X-GitHub-Api-Version: 2022-11-28',root+'issues','--input','-'],input=json.dumps(payload).encode()))
           require(any(a['login'].lower() in ('copilot','copilot-swe-agent','copilot-swe-agent[bot]') for a in result['assignees']),'Assignment not verified; inspect existing issue before retry')
           print('CONTROLLED REPAIR ASSIGNED: Issue #'+str(result['number']))
           PY
 
       - name: Preview repair eligibility
-        if: inputs.repair_errors == true && inputs.execute_repair == false && inputs.verify_repair == false
+        if: inputs.repair_errors == true && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
         env:
           TARGET_RUN_ID: ${{ inputs.target_run_id }}
           GH_TOKEN: ${{ github.token }}
@@ -423,7 +632,7 @@ jobs:
           PY
 
       - name: Analyze recorded failures
-        if: inputs.analyze_errors == true && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false
+        if: inputs.analyze_errors == true && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
         env:
           TARGET_RUN_ID: ${{ inputs.target_run_id }}
           GH_TOKEN: ${{ github.token }}
@@ -433,6 +642,7 @@ jobs:
           python3 - <<'PY'
           import os, json, re, urllib.request, urllib.parse
           import urllib.error, time
+          from cinevia_budget import reserve, BudgetBlocked
           repo = 'Mohammed-SQ/Cinevia'
           with open('notion-pages.json') as f:
               pages = json.load(f)
@@ -445,6 +655,12 @@ jobs:
               req = urllib.request.Request(url, headers=headers, method=method,
                   data=json.dumps(payload).encode() if payload is not None else None)
               for attempt in range(1, attempts + 1):
+                  if service == 'Gemini' and method == 'POST':
+                      try:
+                          reserve('GEMINI')
+                      except BudgetBlocked as e:
+                          print('BUDGET PAUSE: ' + str(e))
+                          raise SystemExit(0)
                   print(f'{service} {method} attempt {attempt}/{attempts}', flush=True)
                   try:
                       with urllib.request.urlopen(req, timeout=60) as r:
@@ -538,7 +754,7 @@ jobs:
           PY
 
       - name: Detect workflow failures
-        if: inputs.detect_errors == true && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false
+        if: inputs.detect_errors == true && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
         env:
           GH_TOKEN: ${{ github.token }}
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
@@ -631,7 +847,7 @@ jobs:
           PY
 
       - name: Track existing tasks
-        if: inputs.track_tasks == true && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false
+        if: inputs.track_tasks == true && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
         env:
           GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
@@ -750,10 +966,11 @@ jobs:
           PY
 
       - name: Generate and validate Gemini task
-        if: inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false
+        if: inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: gemini-3.5-flash
+          NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
         run: |
           python3 - <<'PY'
           import os
@@ -761,6 +978,7 @@ jobs:
           import urllib.request
           import urllib.error
           import time
+          from cinevia_budget import reserve, BudgetBlocked
 
           key = os.environ["GEMINI_API_KEY"]
           model = os.environ["GEMINI_MODEL"]
@@ -848,6 +1066,13 @@ jobs:
 
           for attempt in range(1, 5):
               try:
+                  reserve('GEMINI')
+              except BudgetBlocked as e:
+                  print('BUDGET PAUSE: ' + str(e))
+                  with open('task.json', 'w') as f:
+                      json.dump({'skip': True, 'reason': 'budget pause'}, f)
+                  raise SystemExit(0)
+              try:
                   print(f"Gemini API attempt {attempt}/4")
 
                   with urllib.request.urlopen(
@@ -912,9 +1137,10 @@ jobs:
           PY
 
       - name: Assign validated task to Copilot
-        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false
+        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
         env:
           GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
+          NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -948,6 +1174,14 @@ jobs:
             }
           }' task.json > request.json
 
+          if python3 cinevia_budget.py COPILOT; then
+            :
+          else
+            rc=$?
+            if [ "$rc" -eq 75 ]; then exit 0; fi
+            exit "$rc"
+          fi
+
           gh api \
             --method POST \
             -H "Accept: application/vnd.github+json" \
@@ -966,7 +1200,7 @@ jobs:
           echo "GEMINI TO COPILOT ASSIGNMENT SUCCESS!"
 
       - name: Save task and decision to Notion
-        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false
+        if: inputs.assign_task == true && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
         env:
           NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
         run: |
@@ -1067,8 +1301,12 @@ jobs:
           PY
 
       - name: Dry run complete
-        if: inputs.assign_task == false && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false
+        if: inputs.assign_task == false && inputs.track_tasks == false && inputs.detect_errors == false && inputs.analyze_errors == false && inputs.repair_errors == false && inputs.execute_repair == false && inputs.verify_repair == false && inputs.budget_status == false
         run: |
-          echo "DRY RUN SUCCESS!"
+          if jq -e '.reason == "budget pause"' task.json > /dev/null; then
+            echo "DRY RUN PAUSED BY BUDGET OR KILL SWITCH"
+          else
+            echo "DRY RUN SUCCESS!"
+          fi
           echo "No issue created. No task assigned."
-          echo "No Notion content modified."
+          echo "Budget reservations may have been recorded in Notion."
