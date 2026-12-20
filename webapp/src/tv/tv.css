@@ -3,8 +3,8 @@
  * html[data-form=tv] so a live switch back to the phone or the desktop leaves no trace. Sizes are
  * the Android TV app's dp on its 960 x 540 screen: --dp is one of them at this window's size
  * (2 px at 1920 x 1080, 1.33 px at 1280 x 720), so the page is the app's at any TV resolution.
- * Tv.SafeH 48 and SafeV 27 keep everything inside the overscan; the focus is a fill or a ring
- * in the accent, drawn whenever the remote was the last thing used ([data-tv-keys]); nothing moves
+ * Tv.SafeH 48 and SafeV 27 keep everything inside the overscan; the focus is a fill or a bright ring,
+ * drawn whenever the remote was the last thing used ([data-tv-keys]); nothing moves
  * on hover.
  *
  * Unit: --dp, every size in this sheet. player/player-tv.css writes the same dp as --u. No text is
@@ -18,7 +18,7 @@ html[data-form=tv] {
   --tv-end: calc(var(--dp) * 56);
   /* TV_BAR_HEIGHT: the safe area, the 48 dp row and a 12 dp gap. */
   --tv-bar-h: calc(var(--dp) * 87);
-  --tv-ring: calc(var(--dp) * 3);
+  --tv-ring: calc(var(--dp) * 4);
   /* Tone.focusFill: the accent on the dark themes, its container in daylight (with a ring). */
   --focus-fill: var(--accent);
   --on-focus-fill: var(--on-accent);
@@ -33,7 +33,10 @@ html[data-form=tv] .small { font-size: calc(var(--dp) * 14); line-height: calc(v
 
 /* The focus: off until a key (a mouse press takes it away), then a ring on anything without a look of its own. */
 html[data-form=tv] :focus, html[data-form=tv] :focus-visible { outline: none; }
-html[data-form=tv][data-tv-keys] :focus { outline: var(--tv-ring) solid var(--accent); outline-offset: calc(var(--dp) * 2); }
+html[data-form=tv][data-tv-keys] :focus:not(.card) {
+  outline: var(--tv-ring) solid var(--tv-focus-ring) !important;
+  outline-offset: calc(var(--dp) * 2) !important;
+}
 @media (prefers-reduced-motion: reduce) { html[data-form=tv] { --focus-scale: 1; } }
 
 /* The page under the bar: Tv.SafeH at the start, the rows' inset at the end, no bar at the foot. */
@@ -115,7 +118,7 @@ html[data-tv-keys] .tv-menu-signout:focus { background: var(--error); color: #ff
 .tv-picture[aria-current] { box-shadow: 0 0 0 calc(var(--dp) * 2) var(--accent); }
 html[data-tv-keys] .tv-picture:focus {
   outline: none; transform: scale(var(--focus-scale));
-  box-shadow: 0 0 0 calc(var(--dp) * 3) var(--bg), 0 0 0 calc(var(--dp) * 6) var(--accent), 0 0 0 calc(var(--dp) * 8) color-mix(in srgb, var(--bg) 70%, transparent);
+  box-shadow: 0 0 0 calc(var(--dp) * 3) var(--bg), 0 0 0 calc(var(--dp) * 6) var(--tv-focus-ring), 0 0 0 calc(var(--dp) * 8) color-mix(in srgb, var(--bg) 70%, transparent);
 }
 /* The first name at rest, one line of at most 120 dp that ends in an ellipsis; its width is the same focused or not, so the tabs never move. */
 .tv-picture-name {
@@ -262,7 +265,7 @@ html[data-form=tv] .card-facts { margin-top: calc(var(--dp) * 6); font-size: cal
 html[data-form=tv] .card:hover .card-art { transform: none; }
 html[data-form=tv] .card:hover .card-facts { color: var(--muted); }
 html[data-form=tv][data-tv-keys] .card:focus { outline: none; }
-html[data-form=tv][data-tv-keys] .card:focus .card-art { transform: scale(var(--focus-scale)); outline: calc(var(--dp) * 2) solid var(--accent); outline-offset: calc(var(--dp) * 2); }
+html[data-form=tv][data-tv-keys] .card:focus .card-art { transform: scale(var(--focus-scale)); outline: var(--tv-ring) solid var(--tv-focus-ring); outline-offset: calc(var(--dp) * 2); }
 html[data-form=tv][data-tv-keys] .card:focus .card-facts { color: var(--fg); }
 /* A row's See all, its last card (SeeAllTile): the row's poster size and focus, a chevron over "See all" in the accent on the surface tinted with it. */
 html[data-form=tv] .see-all-art {

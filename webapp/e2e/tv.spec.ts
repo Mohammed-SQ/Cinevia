@@ -71,6 +71,19 @@ for (const size of [
             await tv(page)
         })
 
+        test('Remote focus has a thick, bright border', async ({ page }) => {
+            await page.goto('/')
+            await expect.poll(() => focused(page)).toContain('card|/video/')
+            await press(page, 'Escape')
+            const border = await page.locator('.tv-tab:focus').evaluate(el => {
+                const style = getComputedStyle(el)
+                return { width: Number.parseFloat(style.outlineWidth), style: style.outlineStyle, color: style.outlineColor }
+            })
+            expect(border.width).toBeCloseTo((size.width / 960) * 4, 2)
+            expect(border.style).toBe('solid')
+            expect(border.color).toBe('rgb(168, 232, 255)')
+        })
+
         // 'mid' (the tests that open Home): the fake account's files say 100 MB, over Home's 50 MB floor and under the carousel's 400 MB, so Home has rows, no carousel and opens on its first card. The player's tests keep the real sizes, which its stream needs.
         test('Home: no carousel to show opens on the first card, rows, OK opens the page on Play, Back returns to Play and then the card, Back goes to the bar', async ({ page, context }) => {
             await fakeCase(context, 'mid')
@@ -528,6 +541,13 @@ for (const size of [
             await expect.poll(() => paused(page)).toBe(true)
             expect(await controlsUp(page)).toBe(true)
             expect(await onControl(page)).toBe('disc')
+            const focusBorder = await page.locator('.pc-play').evaluate(el => {
+                const style = getComputedStyle(el)
+                return { width: Number.parseFloat(style.outlineWidth), color: style.outlineColor, shadow: style.boxShadow }
+            })
+            expect(focusBorder.width).toBeCloseTo((size.width / 960) * 4, 2)
+            expect(focusBorder.color).toBe('rgb(168, 232, 255)')
+            expect(focusBorder.shadow).not.toBe('none')
             // The glyph in the middle of its disc: the TV's text-pill padding on button.tonal pushed it 7 px right.
             expect(await offCentre(page, '.pc-play', '.pc-play-glyph', 'x')).toBeLessThanOrEqual(1)
             // OK on the disc plays again (the 4 s test clip loops so the walk below has time).
