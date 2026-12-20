@@ -1,10 +1,10 @@
 name: CINEVIA Monitor Scheduler
 
-# Stage 16B: manual bridge only. Enable cron in a separate reviewed change.
+# Stage 16C: Automatic monitoring every 15 minutes.
 on:
   workflow_dispatch:
-  # schedule:
-  #   - cron: '7,22,37,52 * * * *'
+  schedule:
+    - cron: '7,22,37,52 * * * *'
 
 permissions:
   actions: write
