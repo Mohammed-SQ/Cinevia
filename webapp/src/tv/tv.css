@@ -33,7 +33,7 @@ html[data-form=tv] .small { font-size: calc(var(--dp) * 14); line-height: calc(v
 
 /* The focus: off until a key (a mouse press takes it away), then a ring on anything without a look of its own. */
 html[data-form=tv] :focus, html[data-form=tv] :focus-visible { outline: none; }
-html[data-form=tv][data-tv-keys] :focus:not(.card) {
+html[data-form=tv][data-tv-keys] :focus:not(.card):not(.tv-picture) {
   outline: var(--tv-ring) solid var(--tv-focus-ring) !important;
   outline-offset: calc(var(--dp) * 2) !important;
 }
@@ -75,7 +75,6 @@ html[data-tv-keys] .tv-tab:focus { outline: none; background: var(--focus-fill);
 }
 .tv-choose .icon { width: calc(var(--dp) * 20); height: calc(var(--dp) * 20); }
 html[data-tv-keys] .tv-choose:focus { outline: none; background: var(--focus-fill); color: var(--on-focus-fill); transform: scale(var(--focus-scale)); }
-html[data-theme=light][data-tv-keys] .tv-choose:focus { box-shadow: 0 0 0 calc(var(--dp) * 2) var(--accent); }
 /* The account's picture: a thin ring in the accent while Settings is shown; under the remote a
    wider ring a little way out, with a halo of the page's own ground so it reads over the carousel. */
 .tv-picture {
@@ -117,8 +116,8 @@ html[data-tv-keys] .tv-menu-button:focus, html[data-tv-keys] .tv-menu-row:focus 
 html[data-tv-keys] .tv-menu-signout:focus { background: var(--error); color: #fff; }
 .tv-picture[aria-current] { box-shadow: 0 0 0 calc(var(--dp) * 2) var(--accent); }
 html[data-tv-keys] .tv-picture:focus {
-  outline: none; transform: scale(var(--focus-scale));
-  box-shadow: 0 0 0 calc(var(--dp) * 3) var(--bg), 0 0 0 calc(var(--dp) * 6) var(--tv-focus-ring), 0 0 0 calc(var(--dp) * 8) color-mix(in srgb, var(--bg) 70%, transparent);
+  outline: none !important; transform: scale(var(--focus-scale));
+  box-shadow: 0 0 0 calc(var(--dp) * 3) var(--bg), 0 0 0 calc(var(--dp) * 7) var(--tv-focus-ring), 0 0 0 calc(var(--dp) * 9) color-mix(in srgb, var(--bg) 70%, transparent);
 }
 /* The first name at rest, one line of at most 120 dp that ends in an ellipsis; its width is the same focused or not, so the tabs never move. */
 .tv-picture-name {
@@ -144,7 +143,6 @@ html[data-tv-keys] .tv-picture:focus {
 }
 .tv-fullscreen .icon { width: calc(var(--dp) * 20); height: calc(var(--dp) * 20); }
 html[data-tv-keys] .tv-fullscreen:focus { outline: none; background: var(--focus-fill); color: var(--on-focus-fill); font-weight: 600; transform: scale(var(--focus-scale)); }
-html[data-theme=light][data-tv-keys] .tv-fullscreen:focus { box-shadow: 0 0 0 calc(var(--dp) * 2) var(--accent); }
 
 /* ---- Home's carousel (TvHomeCarousel): 232 dp under the bar, its picture up behind it ---- */
 /* Home has no heading on a TV: the carousel, or the rows, start under the bar. */
@@ -337,10 +335,10 @@ html[data-form=tv][data-tv-keys] .pop-menu button:focus { outline: none; backgro
 html[data-form=tv] .search-field { height: calc(var(--dp) * 48); max-width: calc(var(--dp) * 560); padding: 0 calc(var(--dp) * 16); gap: calc(var(--dp) * 10); margin-bottom: calc(var(--dp) * 16); }
 html[data-form=tv] .search-field .icon { width: calc(var(--dp) * 20); height: calc(var(--dp) * 20); }
 html[data-form=tv] input:not([type=range]):not([type=radio]) { font-size: calc(var(--dp) * 16); }
-html[data-form=tv][data-tv-keys] .search-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 calc(var(--dp) * 1) var(--accent); }
-html[data-form=tv][data-tv-keys] .search-field input:focus { outline: none; }
+html[data-form=tv][data-tv-keys] .search-field:focus-within { border-color: var(--tv-focus-ring); box-shadow: 0 0 0 var(--tv-ring) var(--tv-focus-ring); }
+html[data-form=tv][data-tv-keys] .search-field input:focus { outline: none !important; }
 /* Read only until OK: the field says it is waiting to be opened. */
-html[data-form=tv][data-tv-keys] .search-field:has(input[data-tv-locked]:focus) { background: var(--focus-fill); color: var(--on-focus-fill); border-color: transparent; box-shadow: none; }
+html[data-form=tv][data-tv-keys] .search-field:has(input[data-tv-locked]:focus) { background: var(--focus-fill); color: var(--on-focus-fill); border-color: transparent; box-shadow: 0 0 0 var(--tv-ring) var(--tv-focus-ring); }
 html[data-form=tv] .search-field:has(input[data-tv-locked]:focus) input::placeholder { color: inherit; }
 
 /* ---- Buttons and links ---- */

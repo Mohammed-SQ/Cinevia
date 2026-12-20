@@ -72,16 +72,31 @@ for (const size of [
         })
 
         test('Remote focus has a thick, bright border', async ({ page }) => {
+            await fakeCase(page.context(), 'mid')
             await page.goto('/')
             await expect.poll(() => focused(page)).toContain('card|/video/')
             await press(page, 'Escape')
-            const border = await page.locator('.tv-tab:focus').evaluate(el => {
+            const ringWidth = Math.round(Math.min(size.width / 960, size.height / 540) * 4)
+            const border = () => page.locator('.tv-tab:focus').evaluate(el => {
                 const style = getComputedStyle(el)
                 return { width: Number.parseFloat(style.outlineWidth), style: style.outlineStyle, color: style.outlineColor }
             })
-            expect(border.width).toBeCloseTo((size.width / 960) * 4, 2)
-            expect(border.style).toBe('solid')
-            expect(border.color).toBe('rgb(168, 232, 255)')
+            const darkBorder = await border()
+            expect(darkBorder.width).toBe(ringWidth)
+            expect(darkBorder.style).toBe('solid')
+            expect(darkBorder.color).toBe('rgb(168, 232, 255)')
+            await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
+            const lightBorder = await border()
+            expect(lightBorder.width).toBe(ringWidth)
+            expect(lightBorder.style).toBe('solid')
+            expect(lightBorder.color).toBe('rgb(0, 127, 155)')
+            const picture = await page.locator('.tv-picture').evaluate(el => {
+                ;(el as HTMLElement).focus()
+                const style = getComputedStyle(el)
+                return { outline: style.outlineStyle, shadow: style.boxShadow }
+            })
+            expect(picture.outline).toBe('none')
+            expect(picture.shadow).not.toBe('none')
         })
 
         // 'mid' (the tests that open Home): the fake account's files say 100 MB, over Home's 50 MB floor and under the carousel's 400 MB, so Home has rows, no carousel and opens on its first card. The player's tests keep the real sizes, which its stream needs.
@@ -545,9 +560,12 @@ for (const size of [
                 const style = getComputedStyle(el)
                 return { width: Number.parseFloat(style.outlineWidth), color: style.outlineColor, shadow: style.boxShadow }
             })
-            expect(focusBorder.width).toBeCloseTo((size.width / 960) * 4, 2)
+            expect(focusBorder.width).toBe(Math.round(Math.min(size.width / 960, size.height / 540) * 4))
             expect(focusBorder.color).toBe('rgb(168, 232, 255)')
             expect(focusBorder.shadow).not.toBe('none')
+            await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
+            await expect.poll(() => page.locator('.pc-play').evaluate(el => getComputedStyle(el).outlineColor)).toBe('rgb(0, 127, 155)')
+            await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'))
             // The glyph in the middle of its disc: the TV's text-pill padding on button.tonal pushed it 7 px right.
             expect(await offCentre(page, '.pc-play', '.pc-play-glyph', 'x')).toBeLessThanOrEqual(1)
             // OK on the disc plays again (the 4 s test clip loops so the walk below has time).
