@@ -71,6 +71,34 @@ for (const size of [
             await tv(page)
         })
 
+        test('Remote focus has a thick, bright border', async ({ page }) => {
+            await fakeCase(page.context(), 'mid')
+            await page.goto('/')
+            await expect.poll(() => focused(page)).toContain('card|/video/')
+            await press(page, 'Escape')
+            const ringWidth = Math.round(Math.min(size.width / 960, size.height / 540) * 4)
+            const border = () => page.locator('.tv-tab:focus').evaluate(el => {
+                const style = getComputedStyle(el)
+                return { width: Number.parseFloat(style.outlineWidth), style: style.outlineStyle, color: style.outlineColor }
+            })
+            const darkBorder = await border()
+            expect(darkBorder.width).toBe(ringWidth)
+            expect(darkBorder.style).toBe('solid')
+            expect(darkBorder.color).toBe('rgb(168, 232, 255)')
+            await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
+            const lightBorder = await border()
+            expect(lightBorder.width).toBe(ringWidth)
+            expect(lightBorder.style).toBe('solid')
+            expect(lightBorder.color).toBe('rgb(0, 127, 155)')
+            const picture = await page.locator('.tv-picture').evaluate(el => {
+                ;(el as HTMLElement).focus()
+                const style = getComputedStyle(el)
+                return { outline: style.outlineStyle, shadow: style.boxShadow }
+            })
+            expect(picture.outline).toBe('none')
+            expect(picture.shadow).not.toBe('none')
+        })
+
         // 'mid' (the tests that open Home): the fake account's files say 100 MB, over Home's 50 MB floor and under the carousel's 400 MB, so Home has rows, no carousel and opens on its first card. The player's tests keep the real sizes, which its stream needs.
         test('Home: no carousel to show opens on the first card, rows, OK opens the page on Play, Back returns to Play and then the card, Back goes to the bar', async ({ page, context }) => {
             await fakeCase(context, 'mid')
@@ -528,6 +556,16 @@ for (const size of [
             await expect.poll(() => paused(page)).toBe(true)
             expect(await controlsUp(page)).toBe(true)
             expect(await onControl(page)).toBe('disc')
+            const focusBorder = await page.locator('.pc-play').evaluate(el => {
+                const style = getComputedStyle(el)
+                return { width: Number.parseFloat(style.outlineWidth), color: style.outlineColor, shadow: style.boxShadow }
+            })
+            expect(focusBorder.width).toBe(Math.round(Math.min(size.width / 960, size.height / 540) * 4))
+            expect(focusBorder.color).toBe('rgb(168, 232, 255)')
+            expect(focusBorder.shadow).not.toBe('none')
+            await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
+            await expect.poll(() => page.locator('.pc-play').evaluate(el => getComputedStyle(el).outlineColor)).toBe('rgb(0, 127, 155)')
+            await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'))
             // The glyph in the middle of its disc: the TV's text-pill padding on button.tonal pushed it 7 px right.
             expect(await offCentre(page, '.pc-play', '.pc-play-glyph', 'x')).toBeLessThanOrEqual(1)
             // OK on the disc plays again (the 4 s test clip loops so the walk below has time).
