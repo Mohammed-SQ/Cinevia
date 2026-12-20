@@ -43,7 +43,7 @@
 .pc[data-variant="tv"] .pc-btn.tonal { background-color: var(--tonal-button); padding: 0; min-height: 0; }
 .pc[data-variant="tv"] .pc-btn:focus, .pc[data-variant="tv"] .pc-btn.tonal:focus,
 .pc[data-variant="tv"] .pc-chip-button:focus, .pc[data-variant="tv"] .pc-readout:focus {
-  background-color: #fff; color: var(--on-focus); outline: none; box-shadow: 0 0 0 calc(var(--u) * 1) var(--on-focus);
+  background-color: #fff; color: var(--on-focus); outline: none; box-shadow: none;
 }
 
 /* The foot: 48 dp in from the sides, 27 dp up (5 percent of 1080p, the safe area); the name, its second line, the bar, the row. */

@@ -35,7 +35,7 @@ html[data-form=tv] .small { font-size: calc(var(--dp) * 14); line-height: calc(v
 html[data-form=tv] :focus, html[data-form=tv] :focus-visible { outline: none; }
 html[data-form=tv][data-tv-keys] :focus:not(.card):not(.tv-picture) {
   outline: var(--tv-ring) solid var(--tv-focus-ring) !important;
-  outline-offset: calc(var(--dp) * 2) !important;
+  outline-offset: calc(var(--tv-ring) * -1) !important;
 }
 @media (prefers-reduced-motion: reduce) { html[data-form=tv] { --focus-scale: 1; } }
 
