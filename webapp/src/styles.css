@@ -14,6 +14,7 @@
   --fg: #f2f4f5;
   --muted: #aeb5bb;
   --accent: #79d0f5;
+  --tv-focus-ring: #a8e8ff;
   --on-accent: #003546;
   --accent-container: #004d64;
   --on-accent-container: #bee9ff;
@@ -53,6 +54,7 @@
     --fg: #171c1f;
     --muted: #40484c;
     --accent: #00677f;
+    --tv-focus-ring: #007f9b;
     --on-accent: #ffffff;
     --accent-container: #b6eaff;
     --on-accent-container: #001f28;
@@ -78,6 +80,7 @@
   --fg: #171c1f;
   --muted: #40484c;
   --accent: #00677f;
+  --tv-focus-ring: #007f9b;
   --on-accent: #ffffff;
   --accent-container: #b6eaff;
   --on-accent-container: #001f28;
