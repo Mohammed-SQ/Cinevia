@@ -15,13 +15,14 @@ it publishes, change this file in the same commit.
 | `android-check.yml` | pull request touching the build, manual, nightly | Unit tests of core, ui, app; debug APKs | Nothing (14 day artifacts) | `gh workflow run android-check.yml` |
 | `core-check.yml` | pull request touching `core/` or build files, manual | Full `:core:jvmTest` on GitHub-hosted Ubuntu 24.04 with JDK 21; retains test reports and logs | Nothing (14 day artifacts) | `gh workflow run core-check.yml` |
 | `desktop-check.yml` | pull request touching the build, manual, nightly | Packages the desktop app on Linux and Windows and self-tests it (macOS: manual and nightly only) | Nothing (14 day artifacts) | `gh workflow run desktop-check.yml` |
-| `webapp.yml` | pull request touching `webapp/**` or `core/**`, push to `samsung-remote-fix`, manual | Secret-free checks and e2e on pull requests; credentialed web and TV builds on trusted-branch pushes and manual runs | **Cloudflare Pages, only on a manual run with `deploy` = production** | `gh workflow run webapp.yml -f deploy=none` |
+| `webapp.yml` | pull request touching `webapp/**` or `core/**`, push to `samsung-remote-fix`, manual | Secret-free checks and e2e on pull requests; trusted pushes reuse only independently verified, equivalent PR browser results, otherwise run every browser test; credentialed web and TV builds remain fresh | **Cloudflare Pages, only on a manual run with `deploy` = production** | `gh workflow run webapp.yml -f deploy=none` |
 | `apple-ci.yml` | pull request touching iOS paths, manual, nightly | Kotlin compile for iOS (Linux); Xcode build and Swift tests only when the variable `APPLE_MAC_CI` is `true` | Nothing | `gh workflow run apple-ci.yml` |
 | `release.yml` | **a tag `v*`** | Builds Android, desktop (3 OS), TV; then the publish job | **GitHub release, update feed and changelog commit to main, AUR, IndexNow, Telegram post, winget** | Push a tag (user only, see docs/RELEASING.md) |
 | `apple-release.yml` | **a tag `apple-v*`**, manual (dry run by default) | Builds the IPA | **GitHub release, AltStore `source.json` (push or PR), Telegram post** | `gh workflow run apple-release.yml` (dry run) |
 | `style.yml` | push to main, pull request, manual | No em or en dashes; site checks. Seconds | Nothing | `gh workflow run style.yml` |
 | `download-mirror.yml` | pull request touching `workers/download-mirror/**` (dry run), manual | Validates the Worker; manual run deploys it | **Cloudflare Worker, manual only** | `gh workflow run download-mirror.yml` |
 | `announce.yml` | manual | Posts a message to the Telegram channel | **Telegram** | `gh workflow run announce.yml -f text=...` |
+| `deploy-verified.yml` | manual | Independently verifies the trusted-branch build artifact and either the complete browser suite or the verified PR reuse path; publishing requires production environment approval | **Cloudflare Pages** | manual, `publish` defaults to false |
 | `test-build.yml` | manual | macOS DMG with secrets (release environment gate) | Artifact only | `gh workflow run test-build.yml -f version=...` |
 | `nightly.yml` | cron 02:17 UTC | If `main` moved since the last green Android check, dispatches android-check, desktop-check, webapp, apple-ci | Nothing (it never deploys) | `gh workflow run nightly.yml` |
 | `site-rebuild.yml` | **cron 05:17 UTC every day**, manual | POSTs the Vercel deploy hook | **tmplayer.org rebuild** (ends green if the secret is missing) | `gh workflow run site-rebuild.yml` |
@@ -46,6 +47,52 @@ These are easy to miss because they are not in a file called "deploy":
 
 Nothing deploys the web player on a push: `webapp.yml` deploys only when started by hand with
 `deploy=preview` or `deploy=production`.
+
+## Post-merge browser-test reuse
+
+The trusted `samsung-remote-fix` push may reuse PR browser tests only when all evidence agrees:
+
+- The push is the current trusted-branch tip and is a two-parent merge. Exactly one merged,
+  same-repository PR must match the base branch, the merge's first parent via `base.sha`, its source
+  head via the second parent, and the production merge SHA. The production and tested merge commit
+  objects must independently have identical ordered parents.
+- The active workflow ID and path match `.github/workflows/webapp.yml`. The latest matching PR run
+  must be successful, from the same repository and source head, and completed within 24 hours.
+- GitHub job metadata must show every Chromium shard (4), WebKit shard (4), the iPhone WebKit job,
+  and both aggregate checks succeeded. Each actual test job reports one common checked-out merge
+  SHA in its successful checkout-verification step. The GitHub commit API must confirm that SHA
+  has the exact production tree and the same ordered parents.
+- Any change under `.github/workflows/`, `scripts/ci/`, `webapp/e2e/`, or to the Playwright/test
+  configuration and lockfile forces the full browser suite. Missing, old, failed, incomplete,
+  ambiguous, or incompatible evidence also selects the full suite.
+
+Reuse is based on GitHub API run/job/commit metadata, not artifacts or log text. PR artifacts are
+never used as proof. Build, type checks, unit tests, and the credentialed production web and TV
+build still run on the trusted push. Only the nine browser test jobs are skipped, and the original
+required Chromium and WebKit aggregate check names remain successful only after full tests or a
+successful reuse decision. `deploy-verified.yml` repeats the test-path verification before and
+after production approval, while deploying only the digest-checked artifact from the fresh trusted
+push build.
+
+If browser-test evidence has expired or is unavailable before verification, run a fresh,
+non-deploying full validation on the trusted tip, then start deploy verification again:
+
+```sh
+gh workflow run webapp.yml --ref samsung-remote-fix -f deploy=none
+gh workflow run deploy-verified.yml --ref samsung-remote-fix
+```
+
+The recovery accepts only a successful manual run for the exact tip, completed within 24 hours, with
+all browser jobs green and its deploy job skipped. Full-suite and reused browser-test evidence both
+expire after 24 hours. If evidence expires while approval is pending, the post-approval check blocks
+publication; run the full-test recovery and start a new deploy-verification run.
+
+The E2E jobs explicitly check out and verify the PR merge SHA. The app embeds a short SHA and UTC
+build date in its version line, but the browser suite checks the version's shape, not a particular
+SHA or date; the merge and production SHA values can differ even when their trees and ordered
+parents match. The e2e server uses the same locked dependencies, Playwright container, CI retry
+setting, and generated rules artifact. Browser-test evidence expires after 24 hours to limit drift
+in runner and external action behavior.
 
 ## Deploying the web player
 

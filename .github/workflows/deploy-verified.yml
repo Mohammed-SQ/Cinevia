@@ -1,6 +1,6 @@
 name: CINEVIA Deploy verified build
 
-# Reuse the successful trusted-branch push build for this exact commit.
+# Reuse a successful trusted-branch build for this exact commit.
 # The default is verification only. Production still requires environment approval.
 on:
   workflow_dispatch:
@@ -22,12 +22,21 @@ jobs:
   verify:
     name: Verify trusted build and artifact
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     outputs:
       run_id: ${{ steps.source.outputs.run_id }}
       artifact_id: ${{ steps.source.outputs.artifact_id }}
       digest: ${{ steps.source.outputs.digest }}
     steps:
-      - name: Find successful push run for this exact commit
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Find successful test run for this exact commit
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
@@ -38,28 +47,44 @@ jobs:
           tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/samsung-remote-fix" --jq .object.sha)
           test "$tip" = "$GITHUB_SHA"
           workflow_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/webapp.yml" --jq .id)
-          run_id=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_id/runs" \
+          push_run_id=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_id/runs" \
             -f branch=samsung-remote-fix -f event=push -f status=success -f head_sha="$GITHUB_SHA" -f per_page=100 \
-            | jq -er --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            | jq -r --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
               [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "samsung-remote-fix"
                 and .event == "push" and .status == "completed" and .conclusion == "success"
                 and .head_repository.full_name == $repo and .repository.full_name == $repo)]
-              | sort_by(.id) | last | .id // error("No successful push run for this commit")')
+              | sort_by(.id) | last | .id // empty')
+          run_id=
+          verified_mode=
+          if [ -n "$push_run_id" ]; then
+            if verified_mode=$(python3 scripts/ci/reuse_browser_tests.py --verify-run "$push_run_id" --mode-only 2>"$RUNNER_TEMP/push-verification-error.log"); then
+              run_id=$push_run_id
+            else
+              cat "$RUNNER_TEMP/push-verification-error.log" >&2
+            fi
+          fi
+          if [ -z "$run_id" ]; then
+            echo "::notice::Push-run reuse evidence is unavailable. Looking for a recent, successful manual full-test recovery run."
+            run_id=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_id/runs" \
+              -f branch=samsung-remote-fix -f event=workflow_dispatch -f status=success -f head_sha="$GITHUB_SHA" -f per_page=100 \
+              | jq -r --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+                [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "samsung-remote-fix"
+                  and .event == "workflow_dispatch" and .status == "completed" and .conclusion == "success"
+                  and .head_repository.full_name == $repo and .repository.full_name == $repo)]
+                | sort_by(.id) | last | .id // empty')
+            test -n "$run_id" || { echo "::error::No verified full-test source run. Dispatch webapp.yml with deploy=none on samsung-remote-fix, then rerun deploy-verified.yml."; exit 1; }
+            verified_mode=$(python3 scripts/ci/reuse_browser_tests.py --verify-run "$run_id" --mode-only)
+            test "$verified_mode" = full
+            echo "Using a verified manual full-test recovery run: $run_id"
+          fi
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" > "$RUNNER_TEMP/source-run.json"
           jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" --argjson workflow "$workflow_id" '
             .workflow_id == $workflow and .head_sha == $sha and .head_branch == "samsung-remote-fix"
-            and .event == "push" and .status == "completed" and .conclusion == "success"
+            and (.event == "push" or .event == "workflow_dispatch")
+            and .status == "completed" and .conclusion == "success"
             and .head_repository.full_name == $repo and .repository.full_name == $repo
           ' "$RUNNER_TEMP/source-run.json" > /dev/null
-          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" -f filter=latest -f per_page=100 > "$RUNNER_TEMP/source-jobs.json"
-          # Require all actual test jobs, aggregate checks, and the credentialed build.
-          jq -e '
-            .jobs as $jobs | ["Build", "Credentialed web and TV builds",
-              "E2E chromium shard 1/4", "E2E chromium shard 2/4", "E2E chromium shard 3/4", "E2E chromium shard 4/4",
-              "E2E webkit shard 1/4", "E2E webkit shard 2/4", "E2E webkit shard 3/4", "E2E webkit shard 4/4",
-              "End to end (chromium)", "End to end (webkit)", "End to end (webkit-iphone)"]
-            | all(. as $name | [$jobs[] | select(.name == $name)] | length == 1 and all(.status == "completed" and .conclusion == "success"))
-          ' "$RUNNER_TEMP/source-jobs.json" > /dev/null
+          printf 'Verified %s browser-test path for source run %s\n' "$verified_mode" "$run_id" >> "$GITHUB_STEP_SUMMARY"
           gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" -f per_page=100 > "$RUNNER_TEMP/source-artifacts.json"
           artifact=$(jq -cer '[.artifacts[] | select(.name == "webapp-dist" and .expired == false)] | if length == 1 then .[0] else error("Missing or ambiguous webapp-dist") end' "$RUNNER_TEMP/source-artifacts.json")
           artifact_id=$(jq -er '.id' <<< "$artifact")
@@ -91,6 +116,10 @@ jobs:
     needs: verify
     if: inputs.publish == true && github.ref == 'refs/heads/samsung-remote-fix'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     environment:
       name: web-production
       url: https://cinevia-9w2.pages.dev
@@ -110,7 +139,8 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" | jq -e \
             --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" --argjson workflow "$workflow_id" '
             .workflow_id == $workflow and .head_sha == $sha and .head_branch == "samsung-remote-fix"
-            and .event == "push" and .status == "completed" and .conclusion == "success"
+            and (.event == "push" or .event == "workflow_dispatch")
+            and .status == "completed" and .conclusion == "success"
             and .head_repository.full_name == $repo and .repository.full_name == $repo' > /dev/null
           gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts" -f per_page=100 | jq -e \
             --argjson id "$ARTIFACT_ID" --arg digest "$DIGEST" '
@@ -121,9 +151,16 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: |
+            scripts/ci
             webapp/functions
             webapp/tmdb
             webapp/shared
+
+      - name: Independently revalidate browser-test path after approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ needs.verify.outputs.run_id }}
+        run: python3 scripts/ci/reuse_browser_tests.py --verify-run "$SOURCE_RUN_ID" --mode-only
 
       - name: Download exact verified artifact
         env:
