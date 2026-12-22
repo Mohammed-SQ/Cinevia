@@ -4,6 +4,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from reuse_browser_tests import (
+    AGGREGATE_NAMES,
     REQUIRED_BROWSER_JOBS,
     DEPLOY_JOB_NAME,
     DEPLOY_WORKFLOW_PATH,
@@ -144,6 +145,47 @@ def historical_pr52_evidence(
         merged_pr,
         successful_run,
         commit(tree=tested_tree, parents=tested_parents, sha=tested_sha),
+        jobs(tested_sha),
+    )
+
+
+def historical_pr56_evidence() -> tuple[dict, dict, dict, dict, list[dict]]:
+    production_sha = "f7b312318ba93542886a8b1042f1b10c811883f0"
+    tested_sha = "afbbd719598503a367bcfea7179a81eba7f69685"
+    base_sha = "38b9d3ab8ac26681e0fd563ddec19e63cb3eb710"
+    source_sha = "3a4efc00f3efad01e12e61619f702024e86ad161"
+    tree_sha = "9e5b3d49fe29c22bbc8768b21152dd3f61d0c121"
+    production = commit(tree=tree_sha, parents=(base_sha, source_sha), sha=production_sha)
+    merged_pr = {
+        "number": 56,
+        "merged_at": "2026-12-22T22:49:56Z",
+        "merge_commit_sha": production_sha,
+        "base": {
+            "ref": "samsung-remote-fix",
+            "sha": base_sha,
+            "repo": {"full_name": REPO},
+        },
+        "head": {
+            "ref": "copilot/samsung-remote-fix-rename-homepage-branding",
+            "sha": source_sha,
+            "repo": {"full_name": REPO},
+        },
+    }
+    successful_run = run()
+    successful_run.update({
+        "id": 51186956030,
+        "workflow_id": 433751500,
+        "path": ".github/workflows/webapp.yml",
+        "head_sha": source_sha,
+        "head_branch": "copilot/samsung-remote-fix-rename-homepage-branding",
+        "pull_requests": [{"number": 56}],
+        "updated_at": "2026-12-22T22:48:01Z",
+    })
+    return (
+        production,
+        merged_pr,
+        successful_run,
+        commit(tree=tree_sha, parents=(base_sha, source_sha), sha=tested_sha),
         jobs(tested_sha),
     )
 
@@ -326,6 +368,58 @@ class ReuseEvidenceTests(unittest.TestCase):
         self.assertIn("PR #52", reason)
         self.assertIn("51101542686", reason)
 
+    def test_historical_pr56_evidence_has_exact_tree_and_ordered_parents(self) -> None:
+        evidence = historical_pr56_evidence()
+        reason = validate_reuse_evidence(
+            evidence[0],
+            evidence[0]["sha"],
+            [],
+            evidence[1],
+            evidence[2],
+            evidence[3],
+            evidence[4],
+            433751500,
+            REPO,
+            datetime(2026, 12, 22, 22, 55, tzinfo=timezone.utc),
+        )
+        self.assertIn("PR #56", reason)
+        self.assertIn("51186956030", reason)
+        self.assertIn("afbbd719598503a367bcfea7179a81eba7f69685", reason)
+
+        with self.assertRaisesRegex(EvidenceUnavailable, "trees differ"):
+            validate_reuse_evidence(
+                evidence[0],
+                evidence[0]["sha"],
+                [],
+                evidence[1],
+                evidence[2],
+                commit(tree=OTHER_SHA, parents=(BASE, HEAD), sha=evidence[3]["sha"]),
+                evidence[4],
+                433751500,
+                REPO,
+                datetime(2026, 12, 22, 22, 55, tzinfo=timezone.utc),
+            )
+        with self.assertRaisesRegex(EvidenceUnavailable, "ordered parents differ"):
+            validate_reuse_evidence(
+                evidence[0],
+                evidence[0]["sha"],
+                [],
+                evidence[1],
+                evidence[2],
+                commit(
+                    tree="9e5b3d49fe29c22bbc8768b21152dd3f61d0c121",
+                    parents=(
+                        "3a4efc00f3efad01e12e61619f702024e86ad161",
+                        "38b9d3ab8ac26681e0fd563ddec19e63cb3eb710",
+                    ),
+                    sha=evidence[3]["sha"],
+                ),
+                evidence[4],
+                433751500,
+                REPO,
+                datetime(2026, 12, 22, 22, 55, tzinfo=timezone.utc),
+            )
+
     def test_rejects_pr_base_sha_that_differs_from_first_merge_parent(self) -> None:
         merged_pr = pr()
         merged_pr["base"]["sha"] = OTHER_SHA
@@ -446,6 +540,104 @@ class ReuseEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(EvidenceUnavailable, "without valid reuse evidence"):
             verify_source_run(
                 reuse_api, REPO, SHA, "refs/heads/samsung-remote-fix", "700"
+            )
+
+    def test_source_verification_accepts_skipped_matrix_placeholders_as_reuse(self) -> None:
+        api = FakeApi()
+        api.source_jobs = [
+            {
+                "name": name,
+                "status": "completed",
+                "conclusion": "success",
+            }
+            for name in ("Build", "Credentialed web and TV builds", REUSE_JOB_NAME)
+        ] + [
+            {
+                "name": "E2E chromium shard ${{ matrix.shard }}/4",
+                "status": "completed",
+                "conclusion": "skipped",
+            },
+            {
+                "name": "E2E webkit shard ${{ matrix.shard }}/4",
+                "status": "completed",
+                "conclusion": "skipped",
+            },
+            {
+                "name": "End to end (webkit-iphone)",
+                "status": "completed",
+                "conclusion": "skipped",
+            },
+            *[
+                {
+                    "name": name,
+                    "status": "completed",
+                    "conclusion": "success",
+                }
+                for name in AGGREGATE_NAMES
+            ],
+        ]
+        mode, _ = verify_source_run(
+            api, REPO, SHA, "refs/heads/samsung-remote-fix", "700", "push"
+        )
+        self.assertEqual(mode, "reuse")
+
+    def test_source_verification_never_treats_successful_or_ambiguous_placeholders_as_full(self) -> None:
+        api = FakeApi()
+        common_jobs = [
+            {
+                "name": name,
+                "status": "completed",
+                "conclusion": "success",
+            }
+            for name in ("Build", "Credentialed web and TV builds", REUSE_JOB_NAME)
+        ]
+        skipped_jobs = [
+            {
+                "name": name,
+                "status": "completed",
+                "conclusion": "skipped",
+            }
+            for name in (
+                "E2E webkit shard ${{ matrix.shard }}/4",
+                "End to end (webkit-iphone)",
+            )
+        ] + [
+            {
+                "name": name,
+                "status": "completed",
+                "conclusion": "success",
+            }
+            for name in AGGREGATE_NAMES
+        ]
+        api.source_jobs = common_jobs + [
+            {
+                "name": "E2E chromium shard ${{ matrix.shard }}/4",
+                "status": "completed",
+                "conclusion": "success",
+            },
+            *skipped_jobs,
+        ]
+        with self.assertRaisesRegex(EvidenceUnavailable, "did not confirm skipped tests"):
+            verify_source_run(
+                api, REPO, SHA, "refs/heads/samsung-remote-fix", "700", "push"
+            )
+
+        api.source_jobs = common_jobs + [
+            {
+                "name": "E2E chromium shard ${{ matrix.shard }}/4",
+                "status": "completed",
+                "conclusion": "skipped",
+            },
+            {
+                "name": "E2E chromium shard ${{ matrix.shard }}/4",
+                "status": "completed",
+                "conclusion": "skipped",
+            },
+            *skipped_jobs,
+        ]
+        with self.assertRaisesRegex(EvidenceUnavailable, "ambiguous matrix job"):
+            verify_source_run(
+                api, REPO, SHA, "refs/heads/samsung-remote-fix", "700", "push"
             )
 
     def test_automatic_push_verification_rejects_non_push_and_stale_sources(self) -> None:

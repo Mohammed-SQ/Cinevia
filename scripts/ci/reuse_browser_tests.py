@@ -20,11 +20,13 @@ MAX_AGE = timedelta(hours=24)
 MAX_COMPARE_FILES = 300
 TESTED_SHA_STEP = "Verify checked-out source "
 
-SHARD_NAMES = (
-    *(f"E2E chromium shard {shard}/4" for shard in range(1, 5)),
-    *(f"E2E webkit shard {shard}/4" for shard in range(1, 5)),
-    "End to end (webkit-iphone)",
+CHROMIUM_SHARD_NAMES = tuple(f"E2E chromium shard {shard}/4" for shard in range(1, 5))
+WEBKIT_SHARD_NAMES = tuple(f"E2E webkit shard {shard}/4" for shard in range(1, 5))
+MATRIX_SHARD_GROUPS = (
+    (CHROMIUM_SHARD_NAMES, "E2E chromium shard ${{ matrix.shard }}/4"),
+    (WEBKIT_SHARD_NAMES, "E2E webkit shard ${{ matrix.shard }}/4"),
 )
+SHARD_NAMES = (*CHROMIUM_SHARD_NAMES, *WEBKIT_SHARD_NAMES, "End to end (webkit-iphone)")
 AGGREGATE_NAMES = ("End to end (chromium)", "End to end (webkit)")
 REQUIRED_BROWSER_JOBS = (*SHARD_NAMES, *AGGREGATE_NAMES)
 REUSE_JOB_NAME = "Verify PR browser test reuse"
@@ -536,6 +538,36 @@ def job_result(by_name: dict[str, list[dict[str, Any]]], name: str) -> str:
     return matches[0].get("conclusion", "")
 
 
+def matrix_shard_results(
+    by_name: dict[str, list[dict[str, Any]]],
+    shard_names: tuple[str, ...],
+    placeholder_name: str,
+) -> list[str]:
+    placeholder_matches = by_name.get(placeholder_name, [])
+    expanded_matches = [job for name in shard_names for job in by_name.get(name, [])]
+    if placeholder_matches:
+        if len(placeholder_matches) != 1 or expanded_matches:
+            raise EvidenceUnavailable(
+                f"Source workflow has missing or ambiguous matrix job: {placeholder_name}"
+            )
+        job = placeholder_matches[0]
+        if job.get("status") != "completed" or job.get("conclusion") != "skipped":
+            raise EvidenceUnavailable(
+                f"Collapsed matrix job did not confirm skipped tests: {placeholder_name}"
+            )
+        return ["skipped"] * len(shard_names)
+    results = []
+    for name in shard_names:
+        matches = by_name.get(name, [])
+        if len(matches) != 1:
+            raise EvidenceUnavailable(f"Source workflow has missing or ambiguous job: {name}")
+        job = matches[0]
+        if job.get("status") != "completed":
+            raise EvidenceUnavailable(f"Source matrix job did not complete: {name}")
+        results.append(job.get("conclusion", ""))
+    return results
+
+
 def has_successful_deployment(
     api: GitHubApi,
     repo: str,
@@ -657,11 +689,19 @@ def verify_source_run(
         if job_result(by_name, "Deploy to Cloudflare Pages") != "skipped":
             raise EvidenceUnavailable("Manual full-test recovery run must not deploy")
 
-    browser_results = {name: job_result(by_name, name) for name in REQUIRED_BROWSER_JOBS}
+    browser_results = {
+        name: job_result(by_name, name)
+        for name in (*AGGREGATE_NAMES, "End to end (webkit-iphone)")
+    }
     for name in AGGREGATE_NAMES:
         if browser_results[name] != "success":
             raise EvidenceUnavailable(f"Required aggregate job did not succeed: {name}")
-    shard_results = [browser_results[name] for name in SHARD_NAMES]
+    shard_results = [
+        result
+        for shard_names, placeholder_name in MATRIX_SHARD_GROUPS
+        for result in matrix_shard_results(by_name, shard_names, placeholder_name)
+    ]
+    shard_results.append(browser_results["End to end (webkit-iphone)"])
     if all(result == "success" for result in shard_results):
         verify_browser_jobs(jobs)
         if tested_sha_from_jobs(jobs) != sha:
