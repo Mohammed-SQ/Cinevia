@@ -503,7 +503,14 @@ def job_result(by_name: dict[str, list[dict[str, Any]]], name: str) -> str:
     return matches[0].get("conclusion", "")
 
 
-def verify_source_run(api: GitHubApi, repo: str, sha: str, ref: str, run_id: str) -> tuple[str, str]:
+def verify_source_run(
+    api: GitHubApi,
+    repo: str,
+    sha: str,
+    ref: str,
+    run_id: str,
+    expected_event: str | None = None,
+) -> tuple[str, str]:
     if ref != f"refs/heads/{BRANCH}":
         raise EvidenceUnavailable("Deploy verification is not running on the trusted branch")
     if not run_id.isdecimal():
@@ -524,6 +531,7 @@ def verify_source_run(api: GitHubApi, repo: str, sha: str, ref: str, run_id: str
     if (
         run.get("workflow_id") != workflow_id
         or event not in ("push", "workflow_dispatch")
+        or (expected_event is not None and event != expected_event)
         or run.get("head_sha") != sha
         or run.get("head_branch") != BRANCH
         or not isinstance(run.get("head_repository"), dict)
@@ -579,6 +587,9 @@ def verify_source_run(api: GitHubApi, repo: str, sha: str, ref: str, run_id: str
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--verify-run", help="independently verify this trusted-branch workflow run")
+    parser.add_argument("--source-sha", help="source commit SHA from a workflow_run event")
+    parser.add_argument("--source-ref", help="source branch ref from a workflow_run event")
+    parser.add_argument("--expected-event", choices=("push", "workflow_dispatch"))
     parser.add_argument("--mode-only", action="store_true", help="print only the verified full/reuse mode")
     parser.add_argument("--github-output", help="write the decision to a GitHub Actions output file")
     args = parser.parse_args()
@@ -586,7 +597,14 @@ def main() -> int:
         repo, sha, ref = repository_context()
         api = GitHubApi()
         if args.verify_run:
-            mode, detail = verify_source_run(api, repo, sha, ref, args.verify_run)
+            mode, detail = verify_source_run(
+                api,
+                repo,
+                args.source_sha or sha,
+                args.source_ref or ref,
+                args.verify_run,
+                args.expected_event,
+            )
         else:
             reusable, detail = inspect_reuse(api, repo, sha, ref)
             mode = "reuse" if reusable else "full"

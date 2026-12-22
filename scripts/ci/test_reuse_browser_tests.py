@@ -275,7 +275,7 @@ class ReuseEvidenceTests(unittest.TestCase):
             for name in ("Build", "Credentialed web and TV builds", REUSE_JOB_NAME)
         ] + jobs(SHA)
         mode, _ = verify_source_run(
-            full_api, REPO, SHA, "refs/heads/samsung-remote-fix", "700"
+            full_api, REPO, SHA, "refs/heads/samsung-remote-fix", "700", "push"
         )
         self.assertEqual(mode, "full")
 
@@ -292,9 +292,18 @@ class ReuseEvidenceTests(unittest.TestCase):
             for name in REQUIRED_BROWSER_JOBS
         ]
         mode, _ = verify_source_run(
-            reuse_api, REPO, SHA, "refs/heads/samsung-remote-fix", "700"
+            reuse_api, REPO, SHA, "refs/heads/samsung-remote-fix", "700", "push"
         )
         self.assertEqual(mode, "reuse")
+
+        with self.assertRaisesRegex(EvidenceUnavailable, "successful trusted-branch"):
+            verify_source_run(
+                reuse_api, REPO, SHA, "refs/heads/samsung-remote-fix", "700", "workflow_dispatch"
+            )
+        with self.assertRaisesRegex(EvidenceUnavailable, "Trusted branch tip"):
+            verify_source_run(
+                reuse_api, REPO, OTHER_SHA, "refs/heads/samsung-remote-fix", "700", "push"
+            )
 
         reuse_api.tested_commit = commit(tree=OTHER_SHA)
         with self.assertRaisesRegex(EvidenceUnavailable, "without valid reuse evidence"):
