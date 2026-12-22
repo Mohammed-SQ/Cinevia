@@ -100,6 +100,54 @@ def run() -> dict:
     }
 
 
+def historical_pr52_evidence(
+    tested_sha: str = "268df008f4ff37ce5d1230e5fad5fbb55d4ed29b",
+    tested_tree: str = "6846de9111015db05e6802554ed3c0e15b4ffc5b",
+    tested_parents: tuple[str, ...] = (
+        "95bcd4ee94e31c35af54bb422eba8ac381a3dcd5",
+        "a2a3b1b77dca02a2cc2dfbc799cc1ab48bf86e6c",
+    ),
+) -> tuple[dict, dict, dict, dict, list[dict]]:
+    production_sha = "a743101eb779950f858f78eb8acf1ae6e5aea7fa"
+    base_sha = "95bcd4ee94e31c35af54bb422eba8ac381a3dcd5"
+    source_sha = "844be8eb48ebe831afa301f9570ebb81de07a434"
+    production = commit(
+        tree="47a6a58a45514fe925d175e3f03ad4b193344b2e",
+        parents=(base_sha, source_sha),
+        sha=production_sha,
+    )
+    merged_pr = {
+        "number": 52,
+        "merged_at": "2026-12-22T20:01:46Z",
+        "merge_commit_sha": production_sha,
+        "base": {
+            "ref": "samsung-remote-fix",
+            "sha": base_sha,
+            "repo": {"full_name": REPO},
+        },
+        "head": {
+            "ref": "copilot/fix-season-episode-classification-fairy-tail",
+            "sha": source_sha,
+            "repo": {"full_name": REPO},
+        },
+    }
+    successful_run = run()
+    successful_run.update({
+        "id": 51101542686,
+        "head_sha": source_sha,
+        "head_branch": "copilot/fix-season-episode-classification-fairy-tail",
+        "pull_requests": [{"number": 52}],
+        "updated_at": "2026-12-22T17:31:10Z",
+    })
+    return (
+        production,
+        merged_pr,
+        successful_run,
+        commit(tree=tested_tree, parents=tested_parents, sha=tested_sha),
+        jobs(tested_sha),
+    )
+
+
 class FakeApi:
     def __init__(self) -> None:
         self.files: list[dict] = []
@@ -237,6 +285,46 @@ class ReuseEvidenceTests(unittest.TestCase):
     def test_accepts_exact_merge_tree_parents_and_all_browser_jobs(self) -> None:
         reason = self.decide()
         self.assertIn("PR #47", reason)
+
+    def test_historical_pr52_evidence_rejects_stale_tested_merge(self) -> None:
+        evidence = historical_pr52_evidence()
+        with self.assertRaisesRegex(EvidenceUnavailable, "trees differ"):
+            validate_reuse_evidence(
+                evidence[0],
+                evidence[0]["sha"],
+                [],
+                evidence[1],
+                evidence[2],
+                evidence[3],
+                evidence[4],
+                99,
+                REPO,
+                datetime(2026, 12, 22, 21, 0, tzinfo=timezone.utc),
+            )
+
+    def test_historical_pr52_can_reuse_only_matching_tested_merge_evidence(self) -> None:
+        evidence = historical_pr52_evidence(
+            tested_sha=TESTED_SHA,
+            tested_tree="47a6a58a45514fe925d175e3f03ad4b193344b2e",
+            tested_parents=(
+                "95bcd4ee94e31c35af54bb422eba8ac381a3dcd5",
+                "844be8eb48ebe831afa301f9570ebb81de07a434",
+            ),
+        )
+        reason = validate_reuse_evidence(
+            evidence[0],
+            evidence[0]["sha"],
+            [],
+            evidence[1],
+            evidence[2],
+            evidence[3],
+            evidence[4],
+            99,
+            REPO,
+            datetime(2026, 12, 22, 21, 0, tzinfo=timezone.utc),
+        )
+        self.assertIn("PR #52", reason)
+        self.assertIn("51101542686", reason)
 
     def test_rejects_pr_base_sha_that_differs_from_first_merge_parent(self) -> None:
         merged_pr = pr()
