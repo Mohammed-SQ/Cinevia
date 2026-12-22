@@ -140,19 +140,19 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  e2e:
-    name: End to end (${{ matrix.project }})
+  # Smart Testing: file-level Playwright sharding, without changing the test configuration.
+  # Keep the original required check names on separate fail-closed aggregate jobs.
+  e2e-chromium-shards:
+    name: E2E chromium shard ${{ matrix.shard }}/4
     needs: build
     runs-on: ubuntu-latest
-    # Playwright's own image has both browsers and what they need; its version matches
-    # @playwright/test in webapp/package.json.
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
       options: --ipc=host
     strategy:
       fail-fast: false
       matrix:
-        project: [chromium, webkit, webkit-iphone]
+        shard: [1, 2, 3, 4]
 
     steps:
       - uses: actions/checkout@v7
@@ -170,23 +170,132 @@ jobs:
           name: webapp-rules
           path: webapp/src/rules/core
 
-      # The page and worker over a fake Telegram, on the small files in webapp/e2e/media.
       - name: Test
         env:
           HOME: /root
-        run: pnpm -C webapp exec playwright test --project=${{ matrix.project }}
+        run: pnpm -C webapp exec playwright test --project=chromium --shard=${{ matrix.shard }}/4
 
       - name: Upload the traces
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-${{ matrix.project }}
+          name: e2e-chromium-shard-${{ matrix.shard }}
           path: webapp/test-results
           retention-days: 7
 
+  e2e-webkit-shards:
+    name: E2E webkit shard ${{ matrix.shard }}/4
+    needs: build
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: webapp/package.json
+
+      - name: Install
+        run: pnpm -C webapp install --frozen-lockfile
+
+      - name: Download the rules
+        uses: actions/download-artifact@v8
+        with:
+          name: webapp-rules
+          path: webapp/src/rules/core
+
+      - name: Test
+        env:
+          HOME: /root
+        run: pnpm -C webapp exec playwright test --project=webkit --shard=${{ matrix.shard }}/4
+
+      - name: Upload the traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-webkit-shard-${{ matrix.shard }}
+          path: webapp/test-results
+          retention-days: 7
+
+  e2e-webkit-iphone:
+    name: End to end (webkit-iphone)
+    needs: build
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --ipc=host
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: webapp/package.json
+
+      - name: Install
+        run: pnpm -C webapp install --frozen-lockfile
+
+      - name: Download the rules
+        uses: actions/download-artifact@v8
+        with:
+          name: webapp-rules
+          path: webapp/src/rules/core
+
+      - name: Test
+        env:
+          HOME: /root
+        run: pnpm -C webapp exec playwright test --project=webkit-iphone
+
+      - name: Upload the traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-webkit-iphone
+          path: webapp/test-results
+          retention-days: 7
+
+  e2e-chromium:
+    name: End to end (chromium)
+    needs: e2e-chromium-shards
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every shard to succeed
+        env:
+          SHARD_RESULT: ${{ needs.e2e-chromium-shards.result }}
+        run: |
+          if [ "$SHARD_RESULT" != "success" ]; then
+            echo "::error::chromium shard group result: $SHARD_RESULT"
+            exit 1
+          fi
+          echo "All four chromium shards succeeded."
+
+  e2e-webkit:
+    name: End to end (webkit)
+    needs: e2e-webkit-shards
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every shard to succeed
+        env:
+          SHARD_RESULT: ${{ needs.e2e-webkit-shards.result }}
+        run: |
+          if [ "$SHARD_RESULT" != "success" ]; then
+            echo "::error::webkit shard group result: $SHARD_RESULT"
+            exit 1
+          fi
+          echo "All four webkit shards succeeded."
+
   deploy:
     name: Deploy to Cloudflare Pages
-    needs: [build, production-build, e2e]
+    needs: [build, production-build, e2e-chromium, e2e-webkit, e2e-webkit-iphone]
     if: github.event_name == 'workflow_dispatch' && inputs.deploy != 'none'
     runs-on: ubuntu-latest
     environment:
