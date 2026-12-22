@@ -22,7 +22,7 @@ it publishes, change this file in the same commit.
 | `style.yml` | push to main, pull request, manual | No em or en dashes; site checks. Seconds | Nothing | `gh workflow run style.yml` |
 | `download-mirror.yml` | pull request touching `workers/download-mirror/**` (dry run), manual | Validates the Worker; manual run deploys it | **Cloudflare Worker, manual only** | `gh workflow run download-mirror.yml` |
 | `announce.yml` | manual | Posts a message to the Telegram channel | **Telegram** | `gh workflow run announce.yml -f text=...` |
-| `deploy-verified.yml` | manual | Independently verifies the trusted-branch build artifact and either the complete browser suite or the verified PR reuse path; publishing requires production environment approval | **Cloudflare Pages** | manual, `publish` defaults to false |
+| `deploy-verified.yml` | successful push CI on `samsung-remote-fix`, manual | Independently verifies the exact source run, trusted-branch build artifact and either the complete browser suite or verified PR reuse path; automatic publishing waits for production environment approval | **Cloudflare Pages** | manual, `publish` defaults to false |
 | `test-build.yml` | manual | macOS DMG with secrets (release environment gate) | Artifact only | `gh workflow run test-build.yml -f version=...` |
 | `nightly.yml` | cron 02:17 UTC | If `main` moved since the last green Android check, dispatches android-check, desktop-check, webapp, apple-ci | Nothing (it never deploys) | `gh workflow run nightly.yml` |
 | `site-rebuild.yml` | **cron 05:17 UTC every day**, manual | POSTs the Vercel deploy hook | **tmplayer.org rebuild** (ends green if the secret is missing) | `gh workflow run site-rebuild.yml` |
@@ -45,8 +45,15 @@ These are easy to miss because they are not in a file called "deploy":
   runs the full gate. `SKIP_LOCAL_CI=1 git push` skips it; use that only for changes that cannot affect a build, such as
   a workflow-only edit.
 
-Nothing deploys the web player on a push: `webapp.yml` deploys only when started by hand with
-`deploy=preview` or `deploy=production`.
+`webapp.yml` itself deploys only when started by hand with `deploy=preview` or `deploy=production`.
+A successful trusted-branch push CI run also starts
+`deploy-verified.yml`; it verifies and reuses that run's credentialed build artifact, then waits for
+the mandatory `web-production` environment approval before publishing. A successful verified
+deployment for the same source commit prevents a duplicate automatic deployment. Detection scans
+the complete paginated listener-run history using the source SHA recorded in its run title, not the
+listener's `head_sha`, and requires the earlier deployment job to have succeeded. API errors or
+incomplete history fail closed. The shared concurrency group serializes deployments; source
+evidence, browser-test evidence, branch tip and duplicate status are checked again after approval.
 
 ## Post-merge browser-test reuse
 
@@ -73,6 +80,20 @@ required Chromium and WebKit aggregate check names remain successful only after 
 successful reuse decision. `deploy-verified.yml` repeats the test-path verification before and
 after production approval, while deploying only the digest-checked artifact from the fresh trusted
 push build.
+
+`deploy-verified.yml` listens for completion of `CINEVIA Web player` on `samsung-remote-fix`, but
+only proceeds for a successful push run. It uses the event's source run ID and `head_sha`, not the
+listener's `GITHUB_SHA`, to verify the workflow identity, branch tip, browser-test path and artifact.
+The source workflow remains responsible for the credentialed production build, so this workflow
+does not repeat browser tests or rebuild the artifact. Its automatic path always requests the
+protected `web-production` environment; only the manual path retains the `publish` toggle.
+
+GitHub starts `workflow_run` listeners only when their workflow file exists on the repository's
+default branch. If the default branch differs from `samsung-remote-fix`, this listener must also be
+present there before automatic starts can occur. The trigger is limited to the named web player
+workflow and trusted branch, and the verifier independently rejects failed, manual, untrusted or
+stale source runs. Failed automatic verification can still be recovered with the manual full-test
+procedure below.
 
 If browser-test evidence has expired or is unavailable before verification, run a fresh,
 non-deploying full validation on the trusted tip, then start deploy verification again:

@@ -1,7 +1,7 @@
 // The one-tap Choose chats button in the header of Chats, in the phone and desktop layouts (the
 // TV's is walked in tv.spec.ts). Home has none: it is on Chats and in Settings. It goes where the
 // Settings row goes, /added-chats.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { fakeCase } from './helpers'
 
 test('Home has no Choose chats button', async ({ page }) => {
@@ -69,25 +69,27 @@ test.describe('the picker by keyboard', () => {
     test.beforeEach(async ({ context }) => {
         await fakeCase(context, 'picked')
     })
-    const activeName = (page: Page) =>
-        page.evaluate(() => {
-            const a = document.activeElement as HTMLElement | null
-            return a ? (a.getAttribute('aria-label') ?? a.textContent?.trim() ?? a.tagName) : ''
-        })
-
     test('Tab walks the search, the filters, Select all, a row and its star; Space ticks; the count follows', async ({ page }) => {
         await page.goto('/added-chats')
         await expect(page.getByRole('checkbox', { name: 'Test Clips' })).toBeVisible()
         await page.getByRole('searchbox', { name: 'Search chats' }).focus()
-        const seen: string[] = []
-        for (let i = 0; i < 9; i++) {
+        const tabStops = [
+            page.getByRole('button', { name: 'All', exact: true }),
+            page.getByRole('button', { name: 'Archived', exact: true }),
+            page.getByRole('button', { name: 'Channels', exact: true }),
+            page.getByRole('button', { name: 'Groups', exact: true }),
+            page.getByRole('button', { name: 'People', exact: true }),
+            page.getByRole('button', { name: 'Select all', exact: true }),
+            page.getByRole('checkbox', { name: 'Saved Messages' }),
+            page.locator('.chat-row')
+                .filter({ has: page.getByRole('checkbox', { name: 'Saved Messages' }) })
+                .getByRole('button', { name: 'Add to favourites' }),
+            page.getByRole('checkbox', { name: 'Test Clips' }),
+        ]
+        for (const stop of tabStops) {
             await page.keyboard.press('Tab')
-            seen.push(await activeName(page))
+            await expect(stop).toBeFocused()
         }
-        expect(seen.slice(0, 6)).toEqual(['All', 'Archived', 'Channels', 'Groups', 'People', 'Select all'])
-        // Then the first row: its tick, and its star.
-        expect(seen[6]).toBe('Saved Messages')
-        expect(seen[7]).toMatch(/favourites/)
         await page.getByRole('checkbox', { name: 'Test Clips' }).focus()
         await page.keyboard.press('Space')
         await expect(page.getByRole('checkbox', { name: 'Test Clips' })).toBeChecked()

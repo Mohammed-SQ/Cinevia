@@ -5,6 +5,9 @@ from datetime import datetime, timedelta, timezone
 
 from reuse_browser_tests import (
     REQUIRED_BROWSER_JOBS,
+    DEPLOY_JOB_NAME,
+    DEPLOY_WORKFLOW_PATH,
+    GitHubApi,
     REUSE_JOB_NAME,
     SHARD_NAMES,
     SHA_RE,
@@ -16,6 +19,7 @@ from reuse_browser_tests import (
     verify_browser_jobs,
     validate_reuse_evidence,
     verify_source_run,
+    has_successful_deployment,
 )
 
 
@@ -118,14 +122,19 @@ class FakeApi:
         self.browser_jobs = jobs()
         self.tested_commit = commit()
         self.source_jobs = []
+        self.branch_sha = SHA
+        self.deployment_runs: list[dict] = []
+        self.deployment_jobs: dict[int, list[dict]] = {}
 
     def object(self, path: str, params: dict | None = None) -> dict:
         if self.failure:
             raise EvidenceUnavailable(self.failure)
         if path.endswith(f"/git/ref/heads/samsung-remote-fix"):
-            return {"object": {"sha": SHA}}
+            return {"object": {"sha": self.branch_sha}}
         if path.endswith("/actions/workflows/webapp.yml"):
             return {"id": 99, "path": ".github/workflows/webapp.yml", "state": "active"}
+        if path.endswith("/actions/workflows/deploy-verified.yml"):
+            return {"id": 101, "path": DEPLOY_WORKFLOW_PATH, "state": "active"}
         if path.endswith(f"/git/commits/{SHA}"):
             return production_commit()
         if "/compare/" in path:
@@ -159,7 +168,47 @@ class FakeApi:
             return {"jobs": self.source_jobs}
         if path.endswith(f"/actions/runs/{self.workflow_run['id']}/jobs"):
             return {"jobs": self.browser_jobs}
+        if "/actions/runs/" in path and path.endswith("/jobs"):
+            run_id = int(path.rsplit("/", 2)[-2])
+            if run_id in self.deployment_jobs:
+                return {"jobs": self.deployment_jobs[run_id]}
         raise AssertionError(f"Unexpected API jobs request: {path}")
+
+    def workflow_runs(self, path: str, params: dict | None = None) -> list[dict]:
+        if self.failure:
+            raise EvidenceUnavailable(self.failure)
+        if path.endswith("/actions/workflows/101/runs"):
+            return self.deployment_runs
+        raise AssertionError(f"Unexpected API workflow-runs request: {path}")
+
+
+def deployment_run(
+    run_id: int,
+    source_sha: str = SHA,
+    *,
+    head_sha: str = OTHER_SHA,
+    conclusion: str = "success",
+    deploy_conclusion: str = "success",
+) -> tuple[dict, list[dict]]:
+    return (
+        {
+            "id": run_id,
+            "workflow_id": 101,
+            "path": f"{DEPLOY_WORKFLOW_PATH}@refs/heads/samsung-remote-fix",
+            "event": "workflow_run",
+            "head_sha": head_sha,
+            "status": "completed",
+            "conclusion": conclusion,
+            "display_title": (
+                f"CINEVIA verified deployment source-sha-{source_sha} source-run-700"
+            ),
+        },
+        [{
+            "name": DEPLOY_JOB_NAME,
+            "status": "completed",
+            "conclusion": deploy_conclusion,
+        }],
+    )
 
 
 class ReuseEvidenceTests(unittest.TestCase):
@@ -275,7 +324,7 @@ class ReuseEvidenceTests(unittest.TestCase):
             for name in ("Build", "Credentialed web and TV builds", REUSE_JOB_NAME)
         ] + jobs(SHA)
         mode, _ = verify_source_run(
-            full_api, REPO, SHA, "refs/heads/samsung-remote-fix", "700"
+            full_api, REPO, SHA, "refs/heads/samsung-remote-fix", "700", "push"
         )
         self.assertEqual(mode, "full")
 
@@ -292,15 +341,94 @@ class ReuseEvidenceTests(unittest.TestCase):
             for name in REQUIRED_BROWSER_JOBS
         ]
         mode, _ = verify_source_run(
-            reuse_api, REPO, SHA, "refs/heads/samsung-remote-fix", "700"
+            reuse_api, REPO, SHA, "refs/heads/samsung-remote-fix", "700", "push"
         )
         self.assertEqual(mode, "reuse")
+
+        with self.assertRaisesRegex(EvidenceUnavailable, "successful trusted-branch"):
+            verify_source_run(
+                reuse_api, REPO, SHA, "refs/heads/samsung-remote-fix", "700", "workflow_dispatch"
+            )
+        with self.assertRaisesRegex(EvidenceUnavailable, "Trusted branch tip"):
+            verify_source_run(
+                reuse_api, REPO, OTHER_SHA, "refs/heads/samsung-remote-fix", "700", "push"
+            )
 
         reuse_api.tested_commit = commit(tree=OTHER_SHA)
         with self.assertRaisesRegex(EvidenceUnavailable, "without valid reuse evidence"):
             verify_source_run(
                 reuse_api, REPO, SHA, "refs/heads/samsung-remote-fix", "700"
             )
+
+    def test_automatic_push_verification_rejects_non_push_and_stale_sources(self) -> None:
+        api = FakeApi()
+        api.source_jobs = [
+            {"name": name, "status": "completed", "conclusion": "success"}
+            for name in ("Build", "Credentialed web and TV builds", REUSE_JOB_NAME)
+        ] + jobs(SHA)
+        mode, _ = verify_source_run(
+            api, REPO, SHA, "refs/heads/samsung-remote-fix", "700", "push"
+        )
+        self.assertEqual(mode, "full")
+
+        api.source_workflow_run["event"] = "workflow_dispatch"
+        with self.assertRaisesRegex(EvidenceUnavailable, "successful trusted-branch"):
+            verify_source_run(
+                api, REPO, SHA, "refs/heads/samsung-remote-fix", "700", "push"
+            )
+        api.source_workflow_run["event"] = "push"
+        api.branch_sha = OTHER_SHA
+        with self.assertRaisesRegex(EvidenceUnavailable, "Trusted branch tip"):
+            verify_source_run(
+                api, REPO, SHA, "refs/heads/samsung-remote-fix", "700", "push"
+            )
+
+    def test_duplicate_detection_uses_source_sha_not_listener_head_sha(self) -> None:
+        api = FakeApi()
+        self.assertFalse(has_successful_deployment(api, REPO, SHA, "800"))
+
+        run_value, deploy_jobs = deployment_run(801, head_sha=OTHER_SHA)
+        api.deployment_runs = [run_value]
+        api.deployment_jobs[801] = deploy_jobs
+        self.assertTrue(has_successful_deployment(api, REPO, SHA, "800"))
+        self.assertFalse(has_successful_deployment(api, REPO, OTHER_SHA, "800"))
+        self.assertFalse(has_successful_deployment(api, REPO, SHA, "801"))
+
+    def test_duplicate_detection_requires_successful_deploy_and_fails_closed(self) -> None:
+        api = FakeApi()
+        run_value, deploy_jobs = deployment_run(801, deploy_conclusion="skipped")
+        api.deployment_runs = [run_value]
+        api.deployment_jobs[801] = deploy_jobs
+        self.assertFalse(has_successful_deployment(api, REPO, SHA))
+
+        api.deployment_jobs[801] = []
+        with self.assertRaisesRegex(EvidenceUnavailable, "missing or ambiguous deploy job"):
+            has_successful_deployment(api, REPO, SHA)
+
+        api.failure = "GitHub API request failed"
+        with self.assertRaisesRegex(EvidenceUnavailable, "GitHub API request failed"):
+            has_successful_deployment(api, REPO, SHA)
+
+    def test_workflow_run_pagination_must_be_complete(self) -> None:
+        api = object.__new__(GitHubApi)
+        api.base_url = "https://api.github.com/"
+        api.origin = "api.github.com"
+        responses = iter([
+            (
+                {"total_count": 2, "workflow_runs": [{"id": 1}]},
+                '<https://api.github.com/repos/runs?page=2>; rel="next"',
+            ),
+            ({"total_count": 2, "workflow_runs": [{"id": 2}]}, None),
+        ])
+        api.get = lambda _url: next(responses)
+        self.assertEqual(
+            [run_value["id"] for run_value in api.workflow_runs("repos/runs")],
+            [1, 2],
+        )
+
+        api.get = lambda _url: ({"total_count": 2, "workflow_runs": [{"id": 1}]}, None)
+        with self.assertRaisesRegex(EvidenceUnavailable, "pagination is incomplete"):
+            api.workflow_runs("repos/runs")
 
     def test_manual_full_test_run_is_a_safe_expiry_recovery_source(self) -> None:
         api = FakeApi()
@@ -316,9 +444,13 @@ class ReuseEvidenceTests(unittest.TestCase):
             datetime.now(timezone.utc) - timedelta(hours=25)
         ).isoformat()
         mode, _ = verify_source_run(
-            api, REPO, SHA, "refs/heads/samsung-remote-fix", "700"
+            api, REPO, SHA, "refs/heads/samsung-remote-fix", "700", "workflow_dispatch"
         )
         self.assertEqual(mode, "full")
+        with self.assertRaisesRegex(EvidenceUnavailable, "successful trusted-branch"):
+            verify_source_run(
+                api, REPO, SHA, "refs/heads/samsung-remote-fix", "700", "push"
+            )
 
         deploy_job = next(
             item for item in api.source_jobs
