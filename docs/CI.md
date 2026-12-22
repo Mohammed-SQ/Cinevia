@@ -68,10 +68,11 @@ The trusted `samsung-remote-fix` push may reuse PR browser tests only when all e
 - GitHub job metadata must show every Chromium shard (4), WebKit shard (4), the iPhone WebKit job,
   and both aggregate checks succeeded. Each actual test job reports one common checked-out merge
   SHA in its successful checkout-verification step. PR test jobs check out the workflow run's
-  `github.sha` and verify that the merge commit's ordered parents match the event's base and head
-  SHAs. They do not use `pull_request.merge_commit_sha`, which can describe an older merge ref.
-  The GitHub commit API must confirm that checked-out SHA has the exact production tree and the
-  same ordered parents.
+  `github.sha` with fetch depth 2. At depth 1 Git treats the merge as a shallow boundary and
+  `git show --format=%P` returns no parents. Fetching depth 2 exposes both parents and their commit
+  objects. Jobs verify that the ordered parents match the event's base and head SHAs. They do not
+  use `pull_request.merge_commit_sha`, which can describe an older merge ref. The GitHub commit API
+  must confirm that checked-out SHA has the exact production tree and the same ordered parents.
 - Any change under `.github/workflows/`, `scripts/ci/`, `webapp/e2e/`, or to the Playwright/test
   configuration and lockfile forces the full browser suite. Missing, old, failed, incomplete,
   ambiguous, or incompatible evidence also selects the full suite.
