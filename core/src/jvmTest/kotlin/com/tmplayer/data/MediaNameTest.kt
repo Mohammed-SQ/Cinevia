@@ -442,6 +442,22 @@ class MediaNameTest {
     }
 
     @Test
+    fun `Arabic episode labels with the definite article accept Arabic and Western digits`() {
+        val cases = listOf(
+            "الحلقة الـ 14 | الموسم الـ 1 | Fairy Tail | FHD | مترجم" to (1 to 14),
+            "الحلقة الـ 14: الموسم الـ 2، Fairy Tail" to (2 to 14),
+            "الحلقة ٢ | الموسم ٣ | Fairy Tail" to (3 to 2),
+            "الحلقة: الـ 2 | الموسم: الـ 2 | Fairy Tail" to (2 to 2),
+        )
+        cases.forEachIndexed { index, (caption, expected) ->
+            val parsed = parse(if (index < 2) "FT EP 14.mp4" else "FT EP 02.mp4", caption)
+            assertEquals("$caption: $parsed", "Fairy Tail", parsed.title)
+            assertEquals(caption, expected.first, parsed.season)
+            assertEquals(caption, expected.second, parsed.episode)
+        }
+    }
+
+    @Test
     fun `an attached release year stays separate from the abbreviated title`() {
         val parsed = parse("FT2014 EP 01 BD-FHD.mp4")
         assertEquals("FT", parsed.title)
