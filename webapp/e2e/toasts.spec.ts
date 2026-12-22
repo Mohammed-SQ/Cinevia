@@ -49,7 +49,9 @@ for (const f of FORMS) {
             await expect(page.locator('#main-nav .nav-cells')).toBeVisible()
             await show(page, 'success', 'Up to date')
             await expect(toast(page)).toBeVisible()
-            await page.waitForTimeout(400)
+            await page.evaluate(() => Promise.all(document.querySelector('.toast')!.getAnimations().map((animation) => animation.finished.catch(() => null))))
+            const gap = () => page.evaluate(() => document.querySelector('#main-nav .nav-cells')!.getBoundingClientRect().top - document.querySelector('.toast')!.getBoundingClientRect().bottom)
+            await expect.poll(async () => Math.abs((await gap()) - 12), { timeout: 3000 }).toBeLessThanOrEqual(1)
             const m = await page.evaluate(() => {
                 const t = document.querySelector('.toast')!.getBoundingClientRect()
                 const b = document.querySelector('#main-nav .nav-cells')!.getBoundingClientRect()
