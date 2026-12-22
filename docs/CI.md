@@ -67,8 +67,12 @@ The trusted `samsung-remote-fix` push may reuse PR browser tests only when all e
   must be successful, from the same repository and source head, and completed within 24 hours.
 - GitHub job metadata must show every Chromium shard (4), WebKit shard (4), the iPhone WebKit job,
   and both aggregate checks succeeded. Each actual test job reports one common checked-out merge
-  SHA in its successful checkout-verification step. The GitHub commit API must confirm that SHA
-  has the exact production tree and the same ordered parents.
+  SHA in its successful checkout-verification step. PR test jobs check out the workflow run's
+  `github.sha` with fetch depth 2. At depth 1 Git treats the merge as a shallow boundary and
+  `git show --format=%P` returns no parents. Fetching depth 2 exposes both parents and their commit
+  objects. Jobs verify that the ordered parents match the event's base and head SHAs. They do not
+  use `pull_request.merge_commit_sha`, which can describe an older merge ref. The GitHub commit API
+  must confirm that checked-out SHA has the exact production tree and the same ordered parents.
 - Any change under `.github/workflows/`, `scripts/ci/`, `webapp/e2e/`, or to the Playwright/test
   configuration and lockfile forces the full browser suite. Missing, old, failed, incomplete,
   ambiguous, or incompatible evidence also selects the full suite.
@@ -80,6 +84,23 @@ required Chromium and WebKit aggregate check names remain successful only after 
 successful reuse decision. `deploy-verified.yml` repeats the test-path verification before and
 after production approval, while deploying only the digest-checked artifact from the fresh trusted
 push build.
+
+For PR #52, successful workflow run `51101542686` reported source head
+`844be8eb48ebe831afa301f9570ebb81de07a434`, but all nine browser jobs checked out
+`268df008f4ff37ce5d1230e5fad5fbb55d4ed29b`. That tested merge had tree
+`6846de9111015db05e6802554ed3c0e15b4ffc5b` and parents
+`95bcd4ee94e31c35af54bb422eba8ac381a3dcd5`,
+`a2a3b1b77dca02a2cc2dfbc799cc1ab48bf86e6c`. Production merge
+`a743101eb779950f858f78eb8acf1ae6e5aea7fa` had tree
+`47a6a58a45514fe925d175e3f03ad4b193344b2e` and parents
+`95bcd4ee94e31c35af54bb422eba8ac381a3dcd5`,
+`844be8eb48ebe831afa301f9570ebb81de07a434`. The base did not change. The tree difference is
+genuine and consists of `core/src/jvmTest/kotlin/com/tmplayer/data/EpisodeStepsTest.kt`,
+`core/src/jvmTest/kotlin/com/tmplayer/data/MediaNameTest.kt`, and
+`core/src/pureMain/kotlin/com/tmplayer/data/MediaName.kt`, all introduced by the final PR commit.
+The full-test fallback was correct, so this historical run cannot safely avoid the post-merge
+browser tests. Browser jobs now verify their merge parents against the PR event before succeeding,
+preventing stale merge-ref metadata from being treated as current test evidence.
 
 `deploy-verified.yml` listens for completion of `CINEVIA Web player` on `samsung-remote-fix`, but
 only proceeds for a successful push run. It uses the event's source run ID and `head_sha`, not the
