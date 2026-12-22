@@ -1,0 +1,186 @@
+name: CINEVIA Deploy verified build
+
+# Reuse the successful trusted-branch push build for this exact commit.
+# The default is verification only. Production still requires environment approval.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish to production after verification and environment approval'
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: cinevia-verified-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify trusted build and artifact
+    runs-on: ubuntu-latest
+    outputs:
+      run_id: ${{ steps.source.outputs.run_id }}
+      artifact_id: ${{ steps.source.outputs.artifact_id }}
+      digest: ${{ steps.source.outputs.digest }}
+    steps:
+      - name: Find successful push run for this exact commit
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/samsung-remote-fix
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/samsung-remote-fix" --jq .object.sha)
+          test "$tip" = "$GITHUB_SHA"
+          workflow_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/webapp.yml" --jq .id)
+          run_id=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_id/runs" \
+            -f branch=samsung-remote-fix -f event=push -f status=success -f head_sha="$GITHUB_SHA" -f per_page=100 \
+            | jq -er --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "samsung-remote-fix"
+                and .event == "push" and .status == "completed" and .conclusion == "success"
+                and .head_repository.full_name == $repo and .repository.full_name == $repo)]
+              | sort_by(.id) | last | .id // error("No successful push run for this commit")')
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" > "$RUNNER_TEMP/source-run.json"
+          jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" --argjson workflow "$workflow_id" '
+            .workflow_id == $workflow and .head_sha == $sha and .head_branch == "samsung-remote-fix"
+            and .event == "push" and .status == "completed" and .conclusion == "success"
+            and .head_repository.full_name == $repo and .repository.full_name == $repo
+          ' "$RUNNER_TEMP/source-run.json" > /dev/null
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" -f filter=latest -f per_page=100 > "$RUNNER_TEMP/source-jobs.json"
+          # Require all actual test jobs, aggregate checks, and the credentialed build.
+          jq -e '
+            .jobs as $jobs | ["Build", "Credentialed web and TV builds",
+              "E2E chromium shard 1/4", "E2E chromium shard 2/4", "E2E chromium shard 3/4", "E2E chromium shard 4/4",
+              "E2E webkit shard 1/4", "E2E webkit shard 2/4", "E2E webkit shard 3/4", "E2E webkit shard 4/4",
+              "End to end (chromium)", "End to end (webkit)", "End to end (webkit-iphone)"]
+            | all(. as $name | [$jobs[] | select(.name == $name)] | length == 1 and all(.status == "completed" and .conclusion == "success"))
+          ' "$RUNNER_TEMP/source-jobs.json" > /dev/null
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" -f per_page=100 > "$RUNNER_TEMP/source-artifacts.json"
+          artifact=$(jq -cer '[.artifacts[] | select(.name == "webapp-dist" and .expired == false)] | if length == 1 then .[0] else error("Missing or ambiguous webapp-dist") end' "$RUNNER_TEMP/source-artifacts.json")
+          artifact_id=$(jq -er '.id' <<< "$artifact")
+          digest=$(jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))' <<< "$artifact")
+          printf 'run_id=%s\nartifact_id=%s\ndigest=%s\n' "$run_id" "$artifact_id" "$digest" >> "$GITHUB_OUTPUT"
+          printf 'Verified source run: %s\nCommit: %s\nArtifact: %s\n' "$run_id" "$GITHUB_SHA" "$artifact_id" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Download and verify artifact without deploying
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.source.outputs.artifact_id }}
+          DIGEST: ${{ steps.source.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip="$RUNNER_TEMP/webapp-dist.zip"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" -o "$zip"
+          printf '%s  %s\n' "${DIGEST#sha256:}" "$zip" | sha256sum -c -
+          unzip -tq "$zip"
+          unzip -Z1 "$zip" > "$RUNNER_TEMP/artifact-files.txt"
+          grep -Fxq 'index.html' "$RUNNER_TEMP/artifact-files.txt"
+          grep -Fxq 'licenses.txt' "$RUNNER_TEMP/artifact-files.txt"
+          grep -Fxq 'tv/index.html' "$RUNNER_TEMP/artifact-files.txt"
+          echo 'Verified artifact integrity and expected web/TV files.' >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy verified artifact to Cloudflare Pages
+    needs: verify
+    if: inputs.publish == true && github.ref == 'refs/heads/samsung-remote-fix'
+    runs-on: ubuntu-latest
+    environment:
+      name: web-production
+      url: https://cinevia-9w2.pages.dev
+    steps:
+      - name: Recheck source and branch after approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ needs.verify.outputs.run_id }}
+          ARTIFACT_ID: ${{ needs.verify.outputs.artifact_id }}
+          DIGEST: ${{ needs.verify.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/samsung-remote-fix" --jq .object.sha)
+          test "$tip" = "$GITHUB_SHA"
+          workflow_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/webapp.yml" --jq .id)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" | jq -e \
+            --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" --argjson workflow "$workflow_id" '
+            .workflow_id == $workflow and .head_sha == $sha and .head_branch == "samsung-remote-fix"
+            and .event == "push" and .status == "completed" and .conclusion == "success"
+            and .head_repository.full_name == $repo and .repository.full_name == $repo' > /dev/null
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts" -f per_page=100 | jq -e \
+            --argjson id "$ARTIFACT_ID" --arg digest "$DIGEST" '
+            [.artifacts[] | select(.id == $id and .name == "webapp-dist" and .expired == false and .digest == $digest)] | length == 1' > /dev/null
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            webapp/functions
+            webapp/tmdb
+            webapp/shared
+
+      - name: Download exact verified artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.verify.outputs.artifact_id }}
+          DIGEST: ${{ needs.verify.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip="$RUNNER_TEMP/webapp-dist.zip"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" -o "$zip"
+          printf '%s  %s\n' "${DIGEST#sha256:}" "$zip" | sha256sum -c -
+          test ! -e webapp/dist
+          mkdir -p webapp/dist
+          unzip -q "$zip" -d webapp/dist
+          test -s webapp/dist/index.html
+          test -s webapp/dist/licenses.txt
+          test -s webapp/dist/tv/index.html
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Confirm current branch before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/samsung-remote-fix" --jq .object.sha)" = "$GITHUB_SHA"
+
+      - name: Deploy to Cloudflare Pages
+        working-directory: webapp
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          ls -la functions/tmdb
+          npx --yes wrangler@4.149.0 pages deploy dist \
+            --project-name=cinevia \
+            --branch=main \
+            --commit-hash="$GITHUB_SHA" \
+            --commit-message="Verified web player $GITHUB_SHA" | tee "$RUNNER_TEMP/deploy.log"
+
+      - name: Verify poster proxy and TV page
+        run: |
+          set -euo pipefail
+          url=$(grep -oE 'https://[0-9a-f]+\.cinevia-9w2\.pages\.dev' "$RUNNER_TEMP/deploy.log" | head -1)
+          test -n "$url"
+          for try in 1 2 3 4 5; do
+            type=$(curl -sS -o /dev/null -w '%{content_type}' "$url/tmdb/poster?k=film&t=Test&y=2020" || true)
+            case "$type" in application/json*) proxy=ok ;; *) proxy=no ;; esac
+            if curl -sS -H 'Accept: text/html' -A 'Mozilla/5.0 (Web0S; Linux/SmartTV) Chrome/68.0.3440.106' "$url/" | grep -q '/tv/assets/'; then tv=ok; else tv=no; fi
+            echo "try $try: proxy=$proxy TV=$tv"
+            [ "$proxy" = ok ] && [ "$tv" = ok ] && exit 0
+            sleep 5
+          done
+          echo '::error::Post-deployment proxy or TV check failed'
+          exit 1
