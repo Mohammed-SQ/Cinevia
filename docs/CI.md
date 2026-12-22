@@ -73,6 +73,10 @@ The trusted `samsung-remote-fix` push may reuse PR browser tests only when all e
   objects. Jobs verify that the ordered parents match the event's base and head SHAs. They do not
   use `pull_request.merge_commit_sha`, which can describe an older merge ref. The GitHub commit API
   must confirm that checked-out SHA has the exact production tree and the same ordered parents.
+- On the trusted push, GitHub can report a skipped matrix as one job with the literal name
+  `E2E chromium shard ${{ matrix.shard }}/4` or `E2E webkit shard ${{ matrix.shard }}/4`. The
+  verifier accepts that only as a single completed, skipped matrix for reuse. A full test run must
+  report all eight expanded shards as successful jobs with verified checked-out SHAs.
 - Any change under `.github/workflows/`, `scripts/ci/`, `webapp/e2e/`, or to the Playwright/test
   configuration and lockfile forces the full browser suite. Missing, old, failed, incomplete,
   ambiguous, or incompatible evidence also selects the full suite.
