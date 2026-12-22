@@ -874,12 +874,15 @@ object MediaName {
                 ARABIC_LABEL_NUMBER.containsMatchIn(digits.substring(match.range.last + 1))
         }
         if (!numberedArabicLabel) return digits
-        return ARABIC_WORD.replace(digits) { match ->
+        val translated = ARABIC_WORD.replace(digits) { match ->
             when (arabicWord(match.value)) {
                 "الحلقة" -> "Episode"
                 "الموسم" -> "Season"
                 else -> match.value
             }
+        }
+        return NORMALISED_LABEL_NUMBER.replace(translated) { match ->
+            "${match.groupValues[1]} ${match.groupValues[2]}"
         }
     }
 
@@ -1078,7 +1081,7 @@ object MediaName {
      */
     private val HARD_TAGS = Regex(
         """\b(""" + listOf(
-            "\\d{3,4}[pi]", "4k", "uhd", "2160p",
+            "\\d{3,4}[pi]", "4k", "uhd", "fhd", "2160p",
             "bluray", "blu-ray", "bdrip", "brrip", "bdremux", "remux", "web-?rip", "web-?dl",
             "webrip", "hdrip", "hdtvrip", "dvdrip", "dvdr", "hdtv", "pdtv", "vodrip", "ds4k",
             "x264", "x265", "h ?264", "h ?265", "hevc", "xvid", "divx", "10bit", "8bit", "hdr10\\+?",
@@ -1128,7 +1131,7 @@ object MediaName {
 
     private val WHITESPACE = Regex("""\s+""")
     /** Includes the long dashes, written as escapes: "Show \u2014 E5" ends in one once cut. */
-    private val TRIM_CHARS = charArrayOf('-', '\u2013', '\u2014', '(', ')', '[', ']', '{', '}', ',', ':', '_', '.', '|', '~')
+    private val TRIM_CHARS = charArrayOf('-', '\u2013', '\u2014', '(', ')', '[', ']', '{', '}', ',', ':', '_', '.', '|', '~', '،', '؛', '؟', '：')
 
     private const val ZWNJ = '\u200c'
     private const val ZWJ = '\u200d'
@@ -1165,7 +1168,9 @@ object MediaName {
     private val BRACKETED_YEAR = Regex("""[(\[{]\s*((?:19|20)\d{2})\s*[)\]}]""")
     private val BARE_YEAR = Regex("""(?<![\d])((?:19|20)\d{2})(?![\d])""")
     private val ARABIC_WORD = Regex("""[\p{L}\p{M}]+""")
-    private val ARABIC_LABEL_NUMBER = Regex("""^\s*[:#-]?\s*\d""")
+    private val ARABIC_LABEL_NUMBER = Regex("""^\s*[:：#\-\u060c\u061b]?\s*(?:الـ?\s*)?[:：#\-\u060c\u061b]?\s*\d""")
+    private val NORMALISED_LABEL_NUMBER =
+        Regex("""\b(Episode|Season)\s*[:：#\-\u060c\u061b]?\s*(?:الـ?\s*)?[:：#\-\u060c\u061b]?\s*(\d)""")
     private val ARABIC_NUMBER_LABELS = setOf("الحلقة", "الموسم")
 
     /**
@@ -1223,7 +1228,7 @@ object MediaName {
     private val TAGS = Regex(
         """\b(""" + listOf(
             // Resolution and scan
-            "\\d{3,4}[pi]", "4k", "uhd", "hd", "sd",
+            "\\d{3,4}[pi]", "4k", "uhd", "fhd", "hd", "sd",
             // Source
             "bluray", "blu-ray", "bdrip", "brrip", "bdremux", "remux", "web-?rip", "web-?dl",
             "webrip", "web", "hdrip", "hdtvrip", "dvdrip", "dvdr", "hdtv", "pdtv",

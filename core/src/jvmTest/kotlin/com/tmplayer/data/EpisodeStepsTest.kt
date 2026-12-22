@@ -113,6 +113,23 @@ class EpisodeStepsTest {
     }
 
     @Test
+    fun `Arabic season labels keep repeated episode numbers separate and step in order`() {
+        val items = listOf(
+            video("FT EP 14.mp4", "الحلقة الـ 14 | الموسم الـ 3 | Fairy Tail"),
+            video("FT EP 02.mp4", "الحلقة الـ 2 | الموسم الـ 2 | Fairy Tail"),
+            video("FT EP 14.mp4", "الحلقة الـ 14 | الموسم الـ 2 | Fairy Tail"),
+            video("FT EP 02.mp4", "الحلقة الـ 2 | الموسم الـ 1 | Fairy Tail"),
+            video("FT EP 14.mp4", "الحلقة الـ 14 | الموسم الـ 1 | Fairy Tail"),
+        )
+
+        val steps = EpisodeNeighbours.around(items.last(), items)
+        assertEquals(listOf("S01E02", "S01E14", "S02E02", "S02E14", "S03E14"), steps.series?.episodes?.map { it.code })
+        assertEquals(items[1].id, steps.next?.id)
+        assertEquals("S02E02", steps.nextTag?.code)
+        assertEquals(5, steps.series?.episodeCount)
+    }
+
+    @Test
     fun `nothing before the first episode and nothing after the last`() {
         val items = listOf(video("Show S01E01 720p.mkv"), video("Show S01E02 720p.mkv"))
         val first = EpisodeNeighbours.around(items[0], items)
