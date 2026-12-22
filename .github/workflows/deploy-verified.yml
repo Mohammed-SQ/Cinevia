@@ -1,5 +1,5 @@
 name: CINEVIA Deploy verified build
-run-name: CINEVIA verified deployment ${{ github.event.workflow_run.head_sha || github.sha }}
+run-name: CINEVIA verified deployment source-sha-${{ github.event.workflow_run.head_sha || github.sha }} source-run-${{ github.event.workflow_run.id || 'manual' }}
 
 # Reuse a successful trusted-branch build for this exact commit.
 # The default is verification only. Production still requires environment approval.
@@ -128,22 +128,11 @@ jobs:
             and .head_repository.full_name == $repo and .repository.full_name == $repo
           ' "$RUNNER_TEMP/source-run.json" > /dev/null
           already_deployed=false
-          prior_runs=$(gh api --paginate --slurp \
-            "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-verified.yml/runs?head_sha=$source_sha&per_page=100" \
-            | jq -r --arg sha "$source_sha" --arg current "$GITHUB_RUN_ID" '
-              [.[].workflow_runs[]?
-                | select((.id | tostring) != $current
-                  and .display_title == ("CINEVIA verified deployment " + $sha)
-                  and .conclusion == "success")
-                | .id] | .[]')
-          while IFS= read -r prior_run_id; do
-            [ -n "$prior_run_id" ] || continue
-            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$prior_run_id/jobs?per_page=100" \
-              | jq -e 'any(.jobs[]; .name == "Deploy verified artifact to Cloudflare Pages" and .conclusion == "success")' > /dev/null; then
-              already_deployed=true
-              break
-            fi
-          done <<< "$prior_runs"
+          if [ "$automatic" = true ]; then
+            already_deployed=$(python3 scripts/ci/reuse_browser_tests.py \
+              --check-prior-deployment --source-sha "$source_sha" \
+              --current-run-id "$GITHUB_RUN_ID")
+          fi
           if [ "$already_deployed" = true ]; then
             echo "::notice::This source commit already has a successful verified deployment."
           fi
@@ -268,9 +257,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.verify.outputs.source_sha }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+          AUTOMATIC: ${{ github.event_name == 'workflow_run' }}
+          ALREADY_DEPLOYED: ${{ needs.verify.outputs.already_deployed }}
         run: |
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/samsung-remote-fix" --jq .object.sha)" = "$SOURCE_SHA"
+          if [ "$AUTOMATIC" = true ]; then
+            duplicate=$(python3 scripts/ci/reuse_browser_tests.py \
+              --check-prior-deployment --source-sha "$SOURCE_SHA" \
+              --current-run-id "$CURRENT_RUN_ID")
+            test "$duplicate" = false
+            test "$ALREADY_DEPLOYED" = false
+          fi
 
       - name: Deploy to Cloudflare Pages
         working-directory: webapp

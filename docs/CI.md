@@ -49,7 +49,11 @@ These are easy to miss because they are not in a file called "deploy":
 A successful trusted-branch push CI run also starts
 `deploy-verified.yml`; it verifies and reuses that run's credentialed build artifact, then waits for
 the mandatory `web-production` environment approval before publishing. A successful verified
-deployment for the same source commit prevents a duplicate automatic deployment.
+deployment for the same source commit prevents a duplicate automatic deployment. Detection scans
+the complete paginated listener-run history using the source SHA recorded in its run title, not the
+listener's `head_sha`, and requires the earlier deployment job to have succeeded. API errors or
+incomplete history fail closed. The shared concurrency group serializes deployments; source
+evidence, browser-test evidence, branch tip and duplicate status are checked again after approval.
 
 ## Post-merge browser-test reuse
 

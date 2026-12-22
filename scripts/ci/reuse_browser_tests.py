@@ -28,6 +28,9 @@ SHARD_NAMES = (
 AGGREGATE_NAMES = ("End to end (chromium)", "End to end (webkit)")
 REQUIRED_BROWSER_JOBS = (*SHARD_NAMES, *AGGREGATE_NAMES)
 REUSE_JOB_NAME = "Verify PR browser test reuse"
+DEPLOY_WORKFLOW_PATH = ".github/workflows/deploy-verified.yml"
+DEPLOY_JOB_NAME = "Deploy verified artifact to Cloudflare Pages"
+DEPLOYMENT_TITLE_PREFIX = "CINEVIA verified deployment source-sha-"
 
 INFRASTRUCTURE_FILES = {
     "webapp/package.json",
@@ -113,6 +116,36 @@ class GitHubApi:
         if len(jobs) != total_count:
             raise EvidenceUnavailable("GitHub API job pagination is incomplete")
         return {"jobs": jobs}
+
+    def workflow_runs(self, path: str, params: dict[str, str] | None = None) -> list[dict[str, Any]]:
+        query = urllib.parse.urlencode(params or {})
+        url = urllib.parse.urljoin(self.base_url, path.lstrip("/"))
+        if query:
+            url = f"{url}?{query}"
+        runs: list[dict[str, Any]] = []
+        expected_count: int | None = None
+        while url:
+            if urllib.parse.urlsplit(url).netloc != self.origin:
+                raise EvidenceUnavailable("GitHub API pagination changed origin")
+            payload, links = self.get(url)
+            if not isinstance(payload, dict):
+                raise EvidenceUnavailable("GitHub API returned an unexpected workflow-run response")
+            values = payload.get("workflow_runs")
+            total_count = payload.get("total_count")
+            if (
+                not isinstance(values, list)
+                or not isinstance(total_count, int)
+                or total_count < 0
+                or any(not isinstance(run, dict) for run in values)
+                or (expected_count is not None and total_count != expected_count)
+            ):
+                raise EvidenceUnavailable("GitHub API returned invalid workflow-run pagination")
+            expected_count = total_count
+            runs.extend(values)
+            url = self._next_link(links)
+        if expected_count is None or len(runs) != expected_count:
+            raise EvidenceUnavailable("GitHub API workflow-run pagination is incomplete")
+        return runs
 
     @staticmethod
     def _next_link(header: str | None) -> str | None:
@@ -503,6 +536,64 @@ def job_result(by_name: dict[str, list[dict[str, Any]]], name: str) -> str:
     return matches[0].get("conclusion", "")
 
 
+def has_successful_deployment(
+    api: GitHubApi,
+    repo: str,
+    source_sha: str,
+    current_run_id: str | None = None,
+) -> bool:
+    if not SHA_RE.fullmatch(source_sha):
+        raise EvidenceUnavailable("Source commit SHA is invalid for duplicate-deployment detection")
+    workflow = api.object(f"repos/{repo}/actions/workflows/deploy-verified.yml")
+    workflow_id = workflow.get("id")
+    if (
+        workflow.get("path") != DEPLOY_WORKFLOW_PATH
+        or workflow.get("state") != "active"
+        or not isinstance(workflow_id, int)
+    ):
+        raise EvidenceUnavailable("Could not verify the active deployment workflow identity")
+
+    runs = api.workflow_runs(
+        f"repos/{repo}/actions/workflows/{workflow_id}/runs",
+        {"event": "workflow_run", "per_page": "100"},
+    )
+    expected_title_prefix = f"{DEPLOYMENT_TITLE_PREFIX}{source_sha} source-run-"
+    legacy_title = f"CINEVIA verified deployment {source_sha}"
+    for run in runs:
+        if (
+            run.get("event") != "workflow_run"
+            or run.get("conclusion") != "success"
+            or str(run.get("id", "")) == current_run_id
+        ):
+            continue
+        title = run.get("display_title")
+        if title != legacy_title and not (
+            isinstance(title, str) and title.startswith(expected_title_prefix)
+        ):
+            continue
+        run_path = run.get("path")
+        if (
+            run.get("workflow_id") != workflow_id
+            or not isinstance(run_path, str)
+            or run_path.split("@", 1)[0] != DEPLOY_WORKFLOW_PATH
+            or run.get("status") != "completed"
+            or not isinstance(run.get("id"), int)
+            or run["id"] < 1
+        ):
+            raise EvidenceUnavailable("Matching deployment run has invalid workflow metadata")
+        jobs = api.endpoint_pages(
+            f"repos/{repo}/actions/runs/{run.get('id')}/jobs",
+            {"filter": "latest", "per_page": "100"},
+        )["jobs"]
+        matching_jobs = [job for job in jobs if job.get("name") == DEPLOY_JOB_NAME]
+        if len(matching_jobs) != 1:
+            raise EvidenceUnavailable("Matching deployment run has missing or ambiguous deploy job")
+        job = matching_jobs[0]
+        if job.get("status") == "completed" and job.get("conclusion") == "success":
+            return True
+    return False
+
+
 def verify_source_run(
     api: GitHubApi,
     repo: str,
@@ -587,8 +678,10 @@ def verify_source_run(
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--verify-run", help="independently verify this trusted-branch workflow run")
+    parser.add_argument("--check-prior-deployment", action="store_true")
     parser.add_argument("--source-sha", help="source commit SHA from a workflow_run event")
     parser.add_argument("--source-ref", help="source branch ref from a workflow_run event")
+    parser.add_argument("--current-run-id", help="current deployment workflow run ID")
     parser.add_argument("--expected-event", choices=("push", "workflow_dispatch"))
     parser.add_argument("--mode-only", action="store_true", help="print only the verified full/reuse mode")
     parser.add_argument("--github-output", help="write the decision to a GitHub Actions output file")
@@ -596,6 +689,12 @@ def main() -> int:
     try:
         repo, sha, ref = repository_context()
         api = GitHubApi()
+        if args.check_prior_deployment:
+            duplicate = has_successful_deployment(
+                api, repo, args.source_sha or sha, args.current_run_id
+            )
+            print("true" if duplicate else "false")
+            return 0
         if args.verify_run:
             mode, detail = verify_source_run(
                 api,
@@ -618,7 +717,7 @@ def main() -> int:
             print(mode)
         return 0
     except EvidenceUnavailable as exc:
-        if args.verify_run:
+        if args.verify_run or args.check_prior_deployment:
             print(f"::error::Cannot verify source test path: {exc}", file=sys.stderr)
             return 1
         if args.github_output:
