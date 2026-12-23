@@ -717,7 +717,8 @@ object SeriesShelf {
     }
 
     private fun hasDistinctCollectionQualifier(suffix: String): Boolean =
-        suffix.split(' ').any { it in DISTINCT_COLLECTION_QUALIFIERS }
+        suffix.split(' ').any { it in DISTINCT_COLLECTION_QUALIFIERS } ||
+            suffix == "final season" || suffix.startsWith("final season ")
 
     private val DISTINCT_COLLECTION_QUALIFIERS =
         setOf("film", "films", "movie", "movies", "ova", "oav", "special", "specials")

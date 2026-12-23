@@ -14,6 +14,7 @@ import { touchesFor } from './touchCache'
 import { createVideoCounter } from './counts'
 import { forgetDialogs } from './dialogs'
 import { forgetRecent } from './recent'
+import { adjacentInPartialIndex, fillEpisodeIndex } from './episodeIndex'
 import type { CopyRef, ChatPage, ChatView, Found, ListView, SponsoredItem, Tile, VideoItem, WatchInfo } from './types'
 
 export const PAGE = 100
@@ -869,7 +870,21 @@ export async function watchInfo(tg: TelegramClient, chatId: number, messageId: n
     const viewKey = `${copyEpoch}|${groupOf(id)?.videos.map((v) => v.id).join(',') ?? ''}|${JSON.stringify(view)}`
     const kept = watchKept.get(id)
     if (kept && kept.version === s.version && kept.view === viewKey) return kept.info
-    const steps = r.steps(current, [...s.videos.values()])
+    let steps = r.steps(current, [...s.videos.values()])
+    const isEpisode = !!steps.series || (steps.current?.episode ?? 0) > 0
+    // Home may have read only the newest page. Use the same chat pagination as the grid
+    // before choosing neighbours, even if the partial index already has a next episode.
+    if (isEpisode && !done(s)) {
+        await fillEpisodeIndex(
+            () => done(s),
+            () => s.feeds.map((f) => `${f.done}:${f.next ?? ''}`).join('|'),
+            () => load(s, () => loadPage(tg, s)),
+        )
+        steps = r.steps(current, [...s.videos.values()])
+    }
+    const partial = isEpisode && !done(s)
+    const previous = !partial || adjacentInPartialIndex(steps.current, steps.previousLabel, -1) ? steps.previous : null
+    const next = !partial || adjacentInPartialIndex(steps.current, steps.nextLabel, 1) ? steps.next : null
     const item = (v: Video | null | undefined) => (v ? (s.items.get(v.id) ?? null) : null)
     const seasons = (steps.series?.seasons ?? []).map((season) => ({
         number: season.number,
@@ -914,14 +929,14 @@ export async function watchInfo(tg: TelegramClient, chatId: number, messageId: n
         return it ? [{ item: it, facts: r.copyFacts(row.video), fileName: row.video.fileName, date: row.video.date, chat, best: row.best, fit: row.fit, started: row.started, mismatch: row.mismatch }] : []
     })
     // After a video that is not an episode (the apps' ChatOrder): the chat's own list goes on, in the grid's sort.
-    const around = view.chatOrder && !steps.next && !steps.previous && !seasons.length ? await chatOrderAround(tg, s, view, id) : null
+    const around = !partial && view.chatOrder && !steps.next && !steps.previous && !seasons.length ? await chatOrderAround(tg, s, view, id) : null
     const info: WatchInfo = {
         title: steps.current?.show ?? r.tileTitle(current),
         episode: steps.current ? { code: steps.current.code, name: steps.current.name ?? null, show: steps.current.show } : null,
-        previous: item(steps.previous) ?? around?.previous ?? null,
-        previousCode: steps.previousLabel?.code ?? null,
-        next: item(steps.next) ?? around?.next ?? null,
-        nextCode: steps.nextLabel?.code ?? null,
+        previous: item(previous) ?? around?.previous ?? null,
+        previousCode: previous ? (steps.previousLabel?.code ?? null) : null,
+        next: item(next) ?? around?.next ?? null,
+        nextCode: next ? (steps.nextLabel?.code ?? null) : null,
         seasons,
         packs,
         more,

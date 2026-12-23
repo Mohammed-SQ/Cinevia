@@ -62,11 +62,11 @@ class EpisodeStepsTest {
 
     @Test
     fun `the lookup fills the series from the chat when title search misses episodes`() = kotlinx.coroutines.test.runTest {
-        val all = (1..60).map { video("Fairy.Tail.S01E%03d.mkv".format(it)) } +
-            (61..275).map { video("Fairy.Tail.S02E%03d.mkv".format(it)) }
+        val all = (1..174).map { video("Fairy.Tail.S01E%03d.mkv".format(it)) } +
+            (1..101).map { video("Fairy.Tail.S02E%03d.mkv".format(it)) }
         val partial = all.filter { item ->
-            item.fileName.contains("S01E") && item.fileName.substringAfter("S01E").take(3).toInt() <= 30 ||
-                item.fileName.contains("S02E") && item.fileName.substringAfter("S02E").take(3).toInt() in 61..72
+            item.fileName.contains("S01E") && item.fileName.substringAfter("S01E").take(3).toInt() == 30 ||
+                item.fileName.contains("S02E") && item.fileName.substringAfter("S02E").take(3).toInt() in 61..101
         }
         val current = all.single { it.fileName.contains("S01E030") }
         val search = pages(partial)
@@ -77,6 +77,7 @@ class EpisodeStepsTest {
         }
 
         assertEquals(275, steps.series?.episodeCount)
+        assertEquals(listOf(174, 101), steps.series?.seasons?.map { it.episodes.size })
         assertEquals("S01E31", steps.nextTag?.code)
         assertEquals("S01E29", steps.previousTag?.code)
     }

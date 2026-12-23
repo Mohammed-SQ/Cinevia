@@ -121,7 +121,7 @@ export function Home() {
             <div class="home-head">
                 <h1 class="page-title home-title">
                     <img class="home-mark" src="/icon.svg" alt="" width="28" height="28" />
-                    <span class="home-brand" aria-hidden="true">TMPlayer</span>
+                    <span class="home-brand" aria-hidden="true">CINEVIA</span>
                     <span class="visually-hidden">{t('browse.tab_home')}</span>
                 </h1>
                 <RefreshButton busy={refresh.busy()} onRefresh={refresh.ask} />

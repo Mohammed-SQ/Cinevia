@@ -132,7 +132,7 @@ object EpisodeNeighbours {
         fetch: suspend (query: String, cursors: MediaCursors) -> MediaPage?,
     ): EpisodeSteps {
         val items = ArrayList<MediaItem>()
-        for (query in listOf(show, "")) {
+        for (query in listOf(show, "").distinct()) {
             var cursors = MediaCursors()
             for (read in 0 until MAX_PAGES) {
                 val page = fetch(query, cursors) ?: break

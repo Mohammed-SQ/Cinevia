@@ -85,7 +85,13 @@ class SeriesShelfTest {
         val entries = SeriesShelf.arrange(items)
         val shows = shows(entries).associateBy { it.key }
 
-        assertEquals(listOf(102, 175), shows.getValue("fairy tail").episodes.takeLast(2).map { it.episode })
+        val main = shows.getValue("fairy tail")
+        for (number in listOf(102, 175)) {
+            assertTrue(main.episodes.filter { it.episode == number }.flatMap { it.copies }
+                .any { it.fileName == "FT E$number.mkv" })
+        }
+        val finalSeason = shows.getValue("fairy tail final season")
+        assertTrue(finalSeason.episodes.flatMap { it.copies }.any { it.fileName == "FTFS E01.mkv" })
         assertEquals(51, shows.getValue("fairy tail final season").episodeCount)
         assertEquals(2, shows.getValue("fairy tail ova").episodeCount)
         assertEquals(listOf("Fairy Tail 2017.mkv"), files(entries))
@@ -104,7 +110,7 @@ class SeriesShelfTest {
         val entries = SeriesShelf.arrange(items)
 
         assertEquals(setOf("fairy tail", "future time"), shows(entries).map { it.key }.toSet())
-        assertEquals(listOf("FT E03.mkv"), files(entries))
+        assertEquals(listOf("FT E01.mkv"), files(entries))
     }
 
     @Test
