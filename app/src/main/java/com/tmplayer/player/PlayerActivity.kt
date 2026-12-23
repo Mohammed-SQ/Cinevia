@@ -6271,8 +6271,8 @@ class PlayerActivity : FragmentActivity(), TrackPickerHost {
             // the plain listing below would step into whichever section posted last.
             val topic = here.topicId.takeIf { it != 0 }
                 ?: com.tmplayer.data.runCatchingCancellable { repository.topicOf(chatId, messageId) }.getOrDefault(0)
-            // A page at a time until both neighbours are found: an episode posted a page away
-            // from this one is still the next one.
+            // Read the matching results and the bounded plain listing: title search can miss
+            // episodes named differently, which would make the episode list and next step wrong.
             val steps = EpisodeNeighbours.lookUp(here, show) { query, cursors ->
                 com.tmplayer.data.runCatchingCancellable { repository.mediaPage(chatId, cursors, query = query, topicId = topic) }.getOrNull()
             }

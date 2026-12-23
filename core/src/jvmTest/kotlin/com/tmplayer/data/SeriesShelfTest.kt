@@ -74,6 +74,46 @@ class SeriesShelfTest {
     }
 
     @Test
+    fun `episode abbreviations join only their unique full series and leave ova and films apart`() {
+        val items = (1..175).map { video("Fairy Tail S01E%03d.mkv".format(it)) } +
+            listOf(video("FT EP001.mkv"), video("FT EP002.mkv"), video("FT E102.mkv"), video("FT E175.mkv")) +
+            (1..51).map { video("Fairy Tail Final Season S01E%02d.mkv".format(it)) } +
+            (1..51).map { video("FTFS E%02d.mkv".format(it)) } +
+            listOf(video("Fairy Tail OVA S01E01.mkv"), video("Fairy Tail OVA S01E02.mkv")) +
+            listOf(video("Fairy Tail 2017.mkv"))
+
+        val entries = SeriesShelf.arrange(items)
+        val shows = shows(entries).associateBy { it.key }
+
+        val main = shows.getValue("fairy tail")
+        for (number in listOf(102, 175)) {
+            assertTrue(main.episodes.filter { it.episode == number }.flatMap { it.copies }
+                .any { it.fileName == "FT E$number.mkv" })
+        }
+        val finalSeason = shows.getValue("fairy tail final season")
+        assertTrue(finalSeason.episodes.flatMap { it.copies }.any { it.fileName == "FTFS E01.mkv" })
+        assertEquals(51, shows.getValue("fairy tail final season").episodeCount)
+        assertEquals(2, shows.getValue("fairy tail ova").episodeCount)
+        assertEquals(listOf("Fairy Tail 2017.mkv"), files(entries))
+    }
+
+    @Test
+    fun `an episode abbreviation stays separate when multiple full series share its initials`() {
+        val items = listOf(
+            video("Fairy Tail S01E01.mkv"),
+            video("Fairy Tail S01E02.mkv"),
+            video("Future Time S01E01.mkv"),
+            video("Future Time S01E02.mkv"),
+            video("FT E01.mkv"),
+        )
+
+        val entries = SeriesShelf.arrange(items)
+
+        assertEquals(setOf("fairy tail", "future time"), shows(entries).map { it.key }.toSet())
+        assertEquals(listOf("FT E01.mkv"), files(entries))
+    }
+
+    @Test
     fun `files from several naming styles fold into one show`() {
         val items = listOf(
             video("Harbour.Notes.S01E02.1080p.WEB-DL.mkv"),

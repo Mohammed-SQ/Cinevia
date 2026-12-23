@@ -376,14 +376,22 @@ object SeriesShelf {
         val filesOf = strict.filterNotNull().groupBy { it.key }
         val alias = showKeys.associateWith { key ->
             val mine = numbersOf[key].orEmpty()
+            val initials = showKeys.filter { other ->
+                val overlap = mine.count { it in numbersOf[other].orEmpty() }
+                other != key && MediaName.isTitleAbbreviation(key, other) &&
+                    overlap >= MIN_EPISODES && overlap * 2 >= mine.size &&
+                    !areDifferentShows(filesOf[key].orEmpty(), filesOf[other].orEmpty())
+            }.singleOrNull()
             // Episode numbers alone prove nothing: every show has an S01E01. "Ben 10", "Ben 10 Alien
             // Force" and "Ben 10 Omniverse" overlap on most numbers and are three shows.
             showKeys.filter { other ->
                 other != key && key.startsWith("$other ") && other.split(' ').size >= 2 &&
+                    !hasDistinctCollectionQualifier(key.removePrefix("$other ")) &&
                     !areDifferentShows(filesOf[key].orEmpty(), filesOf[other].orEmpty())
             }
                 .maxByOrNull { it.length }
                 ?.takeIf { other -> mine.count { it in numbersOf[other].orEmpty() } * 2 >= mine.size }
+                ?: initials
                 ?: key
         }
 
@@ -398,7 +406,7 @@ object SeriesShelf {
                 found.key in showKeys -> alias.getValue(found.key).let { key ->
                     if (key == found.key) found else Found(found.item, key, found.name, found.episode, emptyList())
                 }
-                else -> joining(found, showKeys)?.let { key -> Found(found.item, alias.getValue(key), found.name, found.episode, emptyList()) }
+                else -> joining(found, showKeys, numbersOf)?.let { key -> Found(found.item, alias.getValue(key), found.name, found.episode, emptyList()) }
             }
         }
         // A whole-season file of an established show is part of the show, not a loose tile.
@@ -708,6 +716,13 @@ object SeriesShelf {
         return compared >= MIN_EPISODES && conflicts * 2 > compared
     }
 
+    private fun hasDistinctCollectionQualifier(suffix: String): Boolean =
+        suffix.split(' ').any { it in DISTINCT_COLLECTION_QUALIFIERS } ||
+            suffix == "final season" || suffix.startsWith("final season ")
+
+    private val DISTINCT_COLLECTION_QUALIFIERS =
+        setOf("film", "films", "movie", "movies", "ova", "oav", "special", "specials")
+
     /** The key of the episode's own name in [file]'s name or caption, null where it has none. */
     private fun episodeNameKey(file: Found): String? {
         val caption = file.item.caption.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
@@ -722,9 +737,21 @@ object SeriesShelf {
      * A shortened name has to keep two words at least, so "Harbour" never swallows a file into
      * "Harbour Notes".
      */
-    private fun joining(found: Found, showKeys: Set<String>): String? {
+    private fun joining(
+        found: Found,
+        showKeys: Set<String>,
+        numbersOf: Map<String, Set<Pair<Int, Int>>> = emptyMap(),
+    ): String? {
         val keys = listOf(found.key) + found.alternates
         keys.firstOrNull { it in showKeys }?.let { return it }
+        keys.mapNotNull { short ->
+            showKeys.filter { key ->
+                MediaName.isTitleAbbreviation(short, key) &&
+                    numbersOf[key].orEmpty().any { (season, episode) ->
+                        episode == found.episode && (found.name.season == null || season == found.name.season)
+                    }
+            }.singleOrNull()
+        }.distinct().singleOrNull()?.let { return it }
         return keys.asSequence()
             .filter { it.split(' ').size >= 2 }
             .mapNotNull { short -> showKeys.filter { it.startsWith("$short ") }.singleOrNull() }

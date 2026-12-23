@@ -61,6 +61,28 @@ class EpisodeStepsTest {
     }
 
     @Test
+    fun `the lookup fills the series from the chat when title search misses episodes`() = kotlinx.coroutines.test.runTest {
+        val all = (1..174).map { video("Fairy.Tail.S01E%03d.mkv".format(it)) } +
+            (1..101).map { video("Fairy.Tail.S02E%03d.mkv".format(it)) }
+        val partial = all.filter { item ->
+            item.fileName.contains("S01E") && item.fileName.substringAfter("S01E").take(3).toInt() == 30 ||
+                item.fileName.contains("S02E") && item.fileName.substringAfter("S02E").take(3).toInt() in 61..101
+        }
+        val current = all.single { it.fileName.contains("S01E030") }
+        val search = pages(partial)
+        val listing = pages(all)
+
+        val steps = EpisodeNeighbours.lookUp(current, "Fairy Tail") { query, cursors ->
+            if (query.isBlank()) listing(query, cursors) else search(query, cursors)
+        }
+
+        assertEquals(275, steps.series?.episodeCount)
+        assertEquals(listOf(174, 101), steps.series?.seasons?.map { it.episodes.size })
+        assertEquals("S01E31", steps.nextTag?.code)
+        assertEquals("S01E29", steps.previousTag?.code)
+    }
+
+    @Test
     fun `a split film plays on from one piece to the next`() {
         com.tmplayer.i18n.Translator.use(com.tmplayer.i18n.Languages.ENGLISH)
         val cd2 = video("Coast Run 2014 720p CD2.avi", size = 700 * mb)
