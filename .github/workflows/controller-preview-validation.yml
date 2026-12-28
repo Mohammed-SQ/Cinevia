@@ -1,0 +1,37 @@
+name: CINEVIA Controller Preview Static Validation
+
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - '.github/workflows/gemini-controller.yml'
+      - '.github/workflows/controller-preview-validation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile read-only preview Python without executing it
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import textwrap
+          lines = Path('.github/workflows/gemini-controller.yml').read_text().splitlines()
+          start = next(i for i, line in enumerate(lines) if line.strip() == '- name: Preview repair eligibility')
+          stop = next(i for i in range(start + 1, len(lines)) if lines[i].startswith('      - name: '))
+          block = lines[start:stop]
+          marker = next(i for i, line in enumerate(block) if line.strip() == "python3 - <<'PY'")
+          tail = next(i for i in range(marker + 1, len(block)) if block[i].strip() == 'PY')
+          source = textwrap.dedent('\n'.join(block[marker + 1:tail]))
+          compile(source, 'repair-preview.py', 'exec')
+          assert "READ_ONLY_ELIGIBILITY" in source
+          assert "Eligible repairs: 0" in source
+          print('CONTROLLER READ-ONLY PREVIEW STATIC CHECK PASSED')
+          PY
