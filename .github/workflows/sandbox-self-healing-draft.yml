@@ -73,5 +73,6 @@ jobs:
           git diff --cached --name-only | grep -Fx 'automation-tests/repair_fixture_target.py'
           test "$(git diff --cached --name-only | wc -l)" -eq 1
           git commit -m "Sandbox-only self-healing fixture repair proposal"
-          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin "HEAD:refs/heads/$branch"
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$branch"
           gh pr create --draft --base automation-sandbox --head "$branch" --title "[Sandbox] Automated self-healing fixture proposal" --body "Automated sandbox-only fixture Draft PR. Requires human review. Do not merge or deploy. This is not an actual production CI repair."
