@@ -25,6 +25,28 @@ jobs:
         with:
           ref: automation-sandbox
           persist-credentials: false
+      - name: Verify explicit approval and exact fixture (fail closed)
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          expected = 'def add(a, b):\\n    return a - b\\n'
+          p = Path('automation-tests/repair_fixture_target.py')
+          checks = (
+              os.environ.get('GITHUB_REPOSITORY') == 'Mohammed-SQ/Cinevia',
+              os.environ.get('GITHUB_ACTOR') == 'Mohammed-SQ',
+              os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch',
+              os.environ.get('GITHUB_REF') == 'refs/heads/samsung-remote-fix',
+              os.environ.get('APPROVAL') == 'CREATE_SANDBOX_DRAFT',
+              p.is_file() and p.read_text() == expected,
+          )
+          if not all(checks):
+              raise SystemExit('BLOCKED: approval, context or fixture mismatch')
+          print('SANDBOX_APPROVAL_GATE: PASS')
+          PY
       - name: Validate fixture and create sandbox-only Draft PR
         shell: bash
         env:
