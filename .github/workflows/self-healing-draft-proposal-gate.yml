@@ -1,0 +1,25 @@
+name: CINEVIA Self-Healing Draft Proposal Gate
+
+on:
+  pull_request:
+    branches: [automation-sandbox]
+    paths:
+      - 'automation-tests/repair_proposal_gate.py'
+      - 'automation-tests/test_repair_proposal_gate.py'
+      - '.github/workflows/self-healing-draft-proposal-gate.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  proposal-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify allowlisted repair and refusal cases
+        run: python3 automation-tests/test_repair_proposal_gate.py
+      - name: Preview exact patch without writes
+        run: python3 automation-tests/repair_proposal_gate.py --preview
