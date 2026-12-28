@@ -33,7 +33,7 @@ jobs:
           python3 - <<'PY'
           import os
           from pathlib import Path
-          expected = 'def add(a, b):\\n    return a - b\\n'
+          expected = 'def add(a, b):\n    return a - b\n'
           p = Path('automation-tests/repair_fixture_target.py')
           checks = (
               os.environ.get('GITHUB_REPOSITORY') == 'Mohammed-SQ/Cinevia',
