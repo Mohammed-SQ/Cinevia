@@ -125,6 +125,12 @@ jobs:
               raise SystemExit('Select exactly one analysis, preview or controlled repair mode for a target run')
           PY
 
+      - name: Checkout controller files for read-only gate
+        if: inputs.repair_errors == true && inputs.target_run_id != ''
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Inspect historical CI failure with read-only gate
         if: inputs.repair_errors == true && inputs.target_run_id != ''
         env:
