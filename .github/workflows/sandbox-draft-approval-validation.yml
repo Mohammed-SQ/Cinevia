@@ -1,0 +1,19 @@
+name: CINEVIA Sandbox Draft Approval Validation
+on:
+  pull_request:
+    branches: [samsung-remote-fix]
+    paths:
+      - '.github/workflows/sandbox-draft-manual-trigger.yml'
+      - '.github/workflows/sandbox-draft-approval-validation.yml'
+      - 'automation-tests/test_sandbox_draft_approval.py'
+permissions:
+  contents: read
+jobs:
+  approval-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_sandbox_draft_approval.py
