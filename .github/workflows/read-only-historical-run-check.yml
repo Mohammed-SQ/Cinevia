@@ -1,0 +1,31 @@
+name: CINEVIA Historical Run Read-Only Check
+
+on:
+  pull_request:
+    branches: [automation-sandbox]
+    paths:
+      - '.github/workflows/read-only-historical-run-check.yml'
+      - 'automation-tests/read_only_ci_eligibility.py'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  historical-read-only:
+    if: github.repository == 'Mohammed-SQ/Cinevia'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inspect historical failed GitHub Actions run without changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_RUN_ID: '49921217848'
+        run: |
+          python3 automation-tests/read_only_ci_eligibility.py | tee inspection.txt
+          grep -E '^(BLOCKED:|MANUAL_REVIEW:)' inspection.txt
+          grep -F 'Eligible automatic repairs: 0' inspection.txt
+          grep -F 'No changes, issues, PRs, or deployments created.' inspection.txt
