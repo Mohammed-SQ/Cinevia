@@ -1,0 +1,22 @@
+name: CINEVIA CI Failure Draft Gate Preview
+
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/ci_failure_draft_gate.py'
+      - 'automation-tests/test_ci_failure_draft_gate.py'
+      - '.github/workflows/ci-failure-draft-gate-preview.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  preview-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_ci_failure_draft_gate.py
