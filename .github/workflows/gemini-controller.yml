@@ -935,6 +935,28 @@ jobs:
           if target and not seen:
               raise SystemExit('Target has no matching recorded analysis')
           print(f'Analysis records checked: {len(seen)}')
+          # Additional read-only inspection of actual GitHub Actions metadata.
+          # Never authorizes a repair: step metadata alone cannot prove root cause.
+          if target:
+              headers = {'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                         'Accept': 'application/vnd.github+json',
+                         'X-GitHub-Api-Version': '2022-11-28'}
+              run = get('https://api.github.com/repos/Mohammed-SQ/Cinevia/actions/runs/' + target, headers)
+              attempt = run.get('run_attempt')
+              if type(attempt) is not int or attempt <= 0:
+                  raise SystemExit('Invalid run attempt')
+              jobs = get(f'https://api.github.com/repos/Mohammed-SQ/Cinevia/actions/runs/{target}/attempts/{attempt}/jobs?per_page=100', headers)
+              if run.get('repository', {}).get('full_name') != 'Mohammed-SQ/Cinevia':
+                  print('READ_ONLY_ELIGIBILITY: BLOCKED - repository mismatch')
+              elif run.get('status') != 'completed' or run.get('conclusion') != 'failure':
+                  print('READ_ONLY_ELIGIBILITY: BLOCKED - not a completed failure')
+              elif jobs.get('total_count', 0) > 100 or not jobs.get('jobs'):
+                  print('READ_ONLY_ELIGIBILITY: BLOCKED - missing or truncated job metadata')
+              else:
+                  failed_jobs = [j for j in jobs['jobs'] if j.get('conclusion') == 'failure']
+                  failed_steps = [s.get('name') for j in failed_jobs for s in j.get('steps', []) if s.get('conclusion') == 'failure']
+                  print(f'READ_ONLY_ELIGIBILITY: MANUAL_REVIEW - failed_jobs={len(failed_jobs)}, failed_steps={failed_steps[:10]}')
+                  print('READ_ONLY_ELIGIBILITY: root cause and explicit repair approval unverified')
           print('Eligible repairs: 0')
           print('REPAIR PREVIEW SUCCESS!')
           print('No repair executed. No issue created. No Notion content modified.')
