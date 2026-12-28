@@ -67,7 +67,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p = Path("automation-tests/repair_fixture_target.py")
-          assert p.read_text() == "def add(a, b):\\n    return a - b\\n", "BLOCKED: unknown fixture content"
+          assert p.read_text() == "def add(a, b):\n    return a - b\n", "BLOCKED: unknown fixture content"
           PY
           git switch -c "$branch"
           printf 'def add(a, b):\n    return a + b\n' > automation-tests/repair_fixture_target.py
