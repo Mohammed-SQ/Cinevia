@@ -28,7 +28,7 @@ jobs:
           set -euo pipefail
           temp_dir="$(mktemp -d)"
           echo "FIXTURE_DIR=$temp_dir" >> "$GITHUB_ENV"
-          printf 'def add(a, b):\\n    return a - b\\n' > "$temp_dir/fixture.py"
+          printf 'def add(a, b):\n    return a - b\n' > "$temp_dir/fixture.py"
           python3 - "$temp_dir/fixture.py" <<'PY'
           import runpy, sys
           assert runpy.run_path(sys.argv[1])['add'](2, 3) == 5
