@@ -1,0 +1,77 @@
+name: CINEVIA Sandbox Self-Healing Draft PR
+
+on:
+  pull_request:
+    branches: [automation-sandbox]
+    paths:
+      - '.github/workflows/sandbox-self-healing-draft.yml'
+      - 'automation-tests/sandbox_draft_gate.py'
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type CREATE_SANDBOX_DRAFT to authorize sandbox fixture Draft PR'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  gate-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test sandbox authorization gate
+        run: python3 automation-tests/sandbox_draft_gate.py
+
+  create-sandbox-draft:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation-sandbox' && github.actor == 'Mohammed-SQ' && inputs.confirmation == 'CREATE_SANDBOX_DRAFT'
+    needs: gate-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: automation-sandbox
+          persist-credentials: false
+      - name: Validate isolated fixture and create Draft PR only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "Mohammed-SQ/Cinevia"
+          test "$GITHUB_REF" = "refs/heads/automation-sandbox"
+          test "$GITHUB_ACTOR" = "Mohammed-SQ"
+          branch="automation/self-healing-fixture-draft"
+          if gh pr list --state all --head "$branch" --json number --jq 'length' | grep -qv '^0$'; then
+            echo "BLOCKED: a Draft PR already exists for this repair branch"
+            exit 1
+          fi
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null 2>&1; then
+            echo "BLOCKED: branch already exists"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          mkdir -p automation-tests
+          printf 'def add(a, b):\n    return a + b\n' > automation-tests/repair_fixture_target.py
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("automation-tests/repair_fixture_target.py")
+          assert p.read_text() == "def add(a, b):\n    return a + b\n"
+          PY
+          git add -- automation-tests/repair_fixture_target.py
+          git diff --cached --name-only | grep -Fx 'automation-tests/repair_fixture_target.py'
+          test "$(git diff --cached --name-only | wc -l)" -eq 1
+          git commit -m "Sandbox-only self-healing fixture repair proposal"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin "HEAD:refs/heads/$branch"
+          gh pr create --draft --base automation-sandbox --head "$branch" --title "[Sandbox] Automated self-healing fixture proposal" --body "Automated sandbox-only fixture Draft PR. Requires human review. Do not merge or deploy. This is not an actual production CI repair."
