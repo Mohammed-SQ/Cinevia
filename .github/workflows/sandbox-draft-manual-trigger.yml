@@ -1,0 +1,67 @@
+name: CINEVIA Sandbox Draft PR Manual Trigger
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type CREATE_SANDBOX_DRAFT to create a fixture-only Draft PR'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sandbox-draft:
+    if: github.repository == 'Mohammed-SQ/Cinevia' && github.actor == 'Mohammed-SQ' && github.ref == 'refs/heads/samsung-remote-fix' && inputs.confirmation == 'CREATE_SANDBOX_DRAFT'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out only sandbox branch
+        uses: actions/checkout@v4
+        with:
+          ref: automation-sandbox
+          persist-credentials: false
+      - name: Validate fixture and create sandbox-only Draft PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'Mohammed-SQ/Cinevia'
+          test "$GITHUB_ACTOR" = 'Mohammed-SQ'
+          test "$GITHUB_REF" = 'refs/heads/samsung-remote-fix'
+          test "$(git branch --show-current)" = 'automation-sandbox'
+          python3 - <<'PY'
+          from pathlib import Path
+          target = Path('automation-tests/repair_fixture_target.py')
+          if not target.is_file() or target.read_text() != 'def add(a, b):\n    return a - b\n':
+              raise SystemExit('BLOCKED: exact broken fixture absent')
+          PY
+          branch='automation/self-healing-fixture-draft'
+          if gh pr list --state all --head "$branch" --json number --jq 'length' | grep -qv '^0$'; then
+            echo 'BLOCKED: proposal already exists'
+            exit 1
+          fi
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null 2>&1; then
+            echo 'BLOCKED: proposal branch already exists'
+            exit 1
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          printf 'def add(a, b):\n    return a + b\n' > automation-tests/repair_fixture_target.py
+          python3 - <<'PY'
+          from pathlib import Path
+          assert Path('automation-tests/repair_fixture_target.py').read_text() == 'def add(a, b):\n    return a + b\n'
+          PY
+          git add -- automation-tests/repair_fixture_target.py
+          test "$(git diff --cached --name-only)" = 'automation-tests/repair_fixture_target.py'
+          git commit -m 'Propose isolated fixture correction'
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --draft --base automation-sandbox --head "$branch" --title '[Sandbox] Automated fixture correction' --body 'Fixture-only test; human review required. No merge or deployment. Not connected to production failure detection.'
