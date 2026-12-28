@@ -1,0 +1,19 @@
+name: CINEVIA Fixture Approval Gate Tests
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/fixture_approval_gate.py'
+      - 'automation-tests/test_fixture_approval_gate.py'
+      - '.github/workflows/fixture-approval-gate-tests.yml'
+permissions:
+  contents: read
+jobs:
+  test-approval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_fixture_approval_gate.py
