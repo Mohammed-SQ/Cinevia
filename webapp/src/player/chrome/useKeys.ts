@@ -298,5 +298,4 @@ export function useKeys(k: Keys) {
     onMount(() => onCleanup(onGlobal(document, 'keydown', onKey)))
     // Any key up ends a hold: a repeat that comes without its first press then starts with the plain step (PB2-12).
     onMount(() => onCleanup(onGlobal(document, 'keyup', () => k.releaseStep())))
-})
 }
