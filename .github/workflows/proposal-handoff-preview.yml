@@ -1,0 +1,19 @@
+name: CINEVIA Proposal Handoff Preview
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/proposal_handoff_gate.py'
+      - 'automation-tests/test_proposal_handoff_gate.py'
+      - '.github/workflows/proposal-handoff-preview.yml'
+permissions:
+  contents: read
+jobs:
+  test-handoff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_proposal_handoff_gate.py
