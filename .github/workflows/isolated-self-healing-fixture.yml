@@ -1,0 +1,25 @@
+name: CINEVIA Isolated Self-Healing Fixture
+
+on:
+  pull_request:
+    branches:
+      - automation-sandbox
+    paths:
+      - 'automation-tests/isolated_self_healing_fixture.py'
+      - '.github/workflows/isolated-self-healing-fixture.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    if: github.repository == 'Mohammed-SQ/Cinevia'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reproduce, repair and verify isolated fixture
+        run: python3 automation-tests/isolated_self_healing_fixture.py
