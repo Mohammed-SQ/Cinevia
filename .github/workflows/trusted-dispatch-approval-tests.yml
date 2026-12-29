@@ -1,0 +1,19 @@
+name: CINEVIA Trusted Dispatch Approval Tests
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/trusted_dispatch_approval.py'
+      - 'automation-tests/test_trusted_dispatch_approval.py'
+      - '.github/workflows/trusted-dispatch-approval-tests.yml'
+permissions:
+  contents: read
+jobs:
+  approval-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_trusted_dispatch_approval.py
