@@ -1,0 +1,19 @@
+name: CINEVIA Unified Self-Healing Sandbox Gate
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/unified_self_healing_gate.py'
+      - 'automation-tests/test_unified_self_healing_gate.py'
+      - '.github/workflows/unified-self-healing-sandbox-gate.yml'
+permissions:
+  contents: read
+jobs:
+  unified-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_unified_self_healing_gate.py
