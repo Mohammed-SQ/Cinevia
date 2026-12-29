@@ -1,0 +1,19 @@
+name: CINEVIA Controlled Draft Preview Tests
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/controlled_draft_preview.py'
+      - 'automation-tests/test_controlled_draft_preview.py'
+      - '.github/workflows/controlled-draft-preview-tests.yml'
+permissions:
+  contents: read
+jobs:
+  draft-preview-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_controlled_draft_preview.py
