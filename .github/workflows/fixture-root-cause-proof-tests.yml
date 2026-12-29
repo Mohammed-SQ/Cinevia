@@ -1,0 +1,19 @@
+name: CINEVIA Fixture Root Cause Proof
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/fixture_root_cause_proof.py'
+      - 'automation-tests/test_fixture_root_cause_proof.py'
+      - '.github/workflows/fixture-root-cause-proof-tests.yml'
+permissions:
+  contents: read
+jobs:
+  proof-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_fixture_root_cause_proof.py
