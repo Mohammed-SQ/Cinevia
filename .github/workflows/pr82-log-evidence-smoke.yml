@@ -1,0 +1,56 @@
+name: CINEVIA PR82 Log Evidence Smoke
+
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - '.github/workflows/pr82-log-evidence-smoke.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  evidence-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inspect PR82 actual failed test evidence without authorizing repair
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys, urllib.request
+          sys.path.insert(0, "automation-tests")
+          from fixture_attempt_log_reader import fetch_job_log
+          from fixture_ci_evidence import parse_evidence
+          run_id = 52619140925
+          def get(path):
+              req = urllib.request.Request(
+                  "https://api.github.com/repos/Mohammed-SQ/Cinevia" + path,
+                  headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                           "Accept": "application/vnd.github+json",
+                           "X-GitHub-Api-Version": "2022-11-28"})
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  return json.load(response)
+          run = get(f"/actions/runs/{run_id}")
+          jobs = get(f"/actions/runs/{run_id}/attempts/1/jobs?per_page=100")
+          assert run["run_attempt"] == 1 and run["status"] == "completed"
+          assert run["conclusion"] == "failure"
+          assert run["head_sha"] == "5fb335d02b000918a508306fc8ef600228e18bb8"
+          assert run["head_branch"] == "test/fixture-test-target-wiring"
+          assert run["name"] == "CINEVIA Self-Healing Test"
+          assert jobs["total_count"] == 1 and len(jobs["jobs"]) == 1
+          job = jobs["jobs"][0]
+          assert job["name"] == "repair-test" and job["conclusion"] == "failure"
+          assert any(s["name"] == "Run self-healing test" and s["conclusion"] == "failure"
+                     for s in job["steps"])
+          evidence = parse_evidence(fetch_job_log(job["id"], os.environ["GH_TOKEN"]))
+          print("PR82_LOG_EVIDENCE:", "MATCHED_KNOWN_FIXTURE" if evidence == (-1, 5) else "BLOCKED_MISSING_OR_AMBIGUOUS")
+          print("REPAIR_AUTHORIZATION: DENIED - PR branch is not an approved sandbox repair target")
+          assert evidence == (-1, 5), "Actual PR82 log evidence did not match"
+          PY
