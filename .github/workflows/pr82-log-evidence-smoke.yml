@@ -5,6 +5,8 @@ on:
     branches: [automation-controller]
     paths:
       - '.github/workflows/pr82-log-evidence-smoke.yml'
+      - 'automation-tests/fixture_ci_evidence.py'
+      - 'automation-tests/test_fixture_timestamp_evidence.py'
 
 permissions:
   actions: read
@@ -18,6 +20,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Test strict timestamped fixture evidence parser
+        run: python3 automation-tests/test_fixture_timestamp_evidence.py
       - name: Inspect PR82 actual failed test evidence without authorizing repair
         env:
           GH_TOKEN: ${{ github.token }}
