@@ -38,7 +38,8 @@ def validate_download_url(url):
     host = (parsed.hostname or "").lower()
     allowed = ("results-receiver.actions.githubusercontent.com",
                "objects.githubusercontent.com",
-               "productionresultssa3.blob.core.windows.net")
+               "productionresultssa3.blob.core.windows.net",
+               "productionresultssa31.blob.core.windows.net")
     if (parsed.scheme != "https" or host not in allowed or
             parsed.username or parsed.password or parsed.port not in (None, 443) or
             parsed.fragment):

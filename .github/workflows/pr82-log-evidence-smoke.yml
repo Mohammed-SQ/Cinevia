@@ -1,0 +1,108 @@
+name: CINEVIA PR82 Log Evidence Smoke
+
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - '.github/workflows/pr82-log-evidence-smoke.yml'
+      - 'automation-tests/fixture_ci_evidence.py'
+      - 'automation-tests/test_fixture_timestamp_evidence.py'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  evidence-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test strict timestamped fixture evidence parser
+        run: python3 automation-tests/test_fixture_timestamp_evidence.py
+      - name: Inspect PR82 actual failed test evidence without authorizing repair
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys, urllib.request
+          sys.path.insert(0, "automation-tests")
+          from fixture_attempt_log_reader import fetch_job_log
+          from fixture_ci_evidence import parse_evidence
+          run_id = 52619140925
+          def get(path):
+              req = urllib.request.Request(
+                  "https://api.github.com/repos/Mohammed-SQ/Cinevia" + path,
+                  headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                           "Accept": "application/vnd.github+json",
+                           "X-GitHub-Api-Version": "2022-11-28"})
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  return json.load(response)
+          run = get(f"/actions/runs/{run_id}")
+          jobs = get(f"/actions/runs/{run_id}/attempts/1/jobs?per_page=100")
+          assert run["run_attempt"] == 1 and run["status"] == "completed"
+          assert run["conclusion"] == "failure"
+          assert run["head_sha"] == "5fb335d02b000918a508306fc8ef600228e18bb8"
+          assert run["head_branch"] == "test/fixture-test-target-wiring"
+          assert run["name"] == "CINEVIA Self-Healing Test"
+          assert jobs["total_count"] == 1 and len(jobs["jobs"]) == 1
+          job = jobs["jobs"][0]
+          assert job["name"] == "repair-test" and job["conclusion"] == "failure"
+          assert any(s["name"] == "Run self-healing test" and s["conclusion"] == "failure"
+                     for s in job["steps"])
+          log_text = fetch_job_log(job["id"], os.environ["GH_TOKEN"])
+          # Emit only aggregate formatting diagnostics, never log content.
+          import re
+          lines = log_text.splitlines()
+          marker_lines = [line for line in lines if "FIXTURE_ROOT_CAUSE:" in line]
+          print("LOG_DIAGNOSTIC_TOTAL_LINES:", len(lines))
+          print("LOG_DIAGNOSTIC_MARKER_LINES:", len(marker_lines))
+          print("LOG_DIAGNOSTIC_TIMESTAMP_PREFIXES:",
+                sum(bool(re.match(r"^\\d{4}-\\d\\d-\\d\\dT", line)) for line in marker_lines))
+          print("LOG_DIAGNOSTIC_ANSI_LINES:",
+                sum("\\x1b[" in line for line in marker_lines))
+          from fixture_ci_evidence import MARKER
+          # Count assertion lines only, not Python source containing the marker.
+          assertion_lines = [line for line in lines if "AssertionError: FIXTURE_ROOT_CAUSE:" in line]
+          print("LOG_DIAGNOSTIC_ASSERTION_LINES:", len(assertion_lines))
+          print("LOG_DIAGNOSTIC_ASSERTION_STRICT_MATCHES:",
+                sum(bool(MARKER.fullmatch(re.sub(r"^\\s*(?:\\d+\\s+)?", "", line))) for line in assertion_lines))
+          print("LOG_DIAGNOSTIC_ASSERTION_HAS_PREFIX:",
+                sum(not line.lstrip().startswith("AssertionError:") for line in assertion_lines))
+          def prefix_shape(line):
+              prefix = line.split("AssertionError: FIXTURE_ROOT_CAUSE:", 1)[0]
+              if prefix.strip().isdigit():
+                  return "LINE_NUMBER"
+              if prefix.strip() == "":
+                  return "WHITESPACE"
+              if prefix.lstrip().startswith("##["):
+                  return "POSSIBLE_GITHUB_ANNOTATION"
+              if len(prefix) >= 20 and prefix[:4].isdigit() and prefix[4:5] == "-":
+                  return "POSSIBLE_ISO_TIMESTAMP"
+              return "OTHER_UNRECOGNIZED"
+          def char_category(ch):
+              if ch.isdigit(): return "DIGIT"
+              if ch.isalpha(): return "LETTER"
+              if ch.isspace(): return "SPACE"
+              return "PUNCTUATION"
+          print("LOG_DIAGNOSTIC_PREFIX_CHAR_CATEGORIES:",
+                sorted({char_category(ch) for line in assertion_lines
+                        for ch in line.split("AssertionError: FIXTURE_ROOT_CAUSE:", 1)[0]}))
+          print("LOG_DIAGNOSTIC_PREFIX_START_CATEGORIES:",
+                [char_category(line[0]) if line else "EMPTY" for line in assertion_lines])
+          print("LOG_DIAGNOSTIC_PREFIX_SHAPES:",
+                sorted({prefix_shape(line) for line in assertion_lines}))
+          print("LOG_DIAGNOSTIC_PREFIX_LENGTHS:",
+                sorted(len(line.split("AssertionError: FIXTURE_ROOT_CAUSE:", 1)[0])
+                       for line in assertion_lines))
+          print("LOG_DIAGNOSTIC_ASSERTION_HAS_SUFFIX:",
+                sum(bool(re.search(r"\\s+$", line)) for line in assertion_lines))
+          print("LOG_DIAGNOSTIC_EXACT_PARSE:", parse_evidence(log_text) is not None)
+          evidence = parse_evidence(log_text)
+          print("PR82_LOG_EVIDENCE:", "MATCHED_KNOWN_FIXTURE" if evidence == (-1, 5) else "BLOCKED_MISSING_OR_AMBIGUOUS")
+          print("REPAIR_AUTHORIZATION: DENIED - PR branch is not an approved sandbox repair target")
+          assert evidence == (-1, 5), "Actual PR82 log evidence did not match"
+          PY
