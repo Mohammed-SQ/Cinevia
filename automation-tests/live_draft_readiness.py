@@ -4,6 +4,7 @@ import os
 from fixture_attempt_log_reader import fetch_json, fetch_job_log
 from fixture_approval_gate import Request, EXPECTED_PATH, EXPECTED_BROKEN, EXPECTED_FIXED
 from controlled_draft_preview import preview
+from live_pr_dedup import check_open_proposals
 
 def evaluate_live(run_id, attempt, token, approved=False):
     if type(run_id) is not int or run_id <= 0 or type(attempt) is not int or attempt <= 0:
@@ -22,13 +23,16 @@ def evaluate_live(run_id, attempt, token, approved=False):
     from ci_failure_draft_gate import inspect
     if inspect(run, jobs) != "SANDBOX_REVIEW_REQUIRED":
         return "BLOCKED_CI_CONTEXT"
+    dedup = check_open_proposals(token)
+    if dedup != "NO_OPEN_DUPLICATE_FOUND_REVIEW_ONLY":
+        return "BLOCKED_PR_DEDUP:" + dedup
     log_text = fetch_job_log(job["id"], token)
     request = Request(repo="Mohammed-SQ/Cinevia", branch="automation-sandbox",
                       actor="Mohammed-SQ", event="workflow_dispatch",
                       confirmation="CREATE_SANDBOX_DRAFT" if approved else "",
                       target_path=EXPECTED_PATH, before=EXPECTED_BROKEN,
-                      after=EXPECTED_FIXED, already_proposed=True)
-    # Duplicate flag is deliberately conservative until a live PR check exists.
+                      after=EXPECTED_FIXED, already_proposed=False)
+    # Read-only check is not race-free; a future writer must recheck atomically.
     return preview(run, jobs, log_text, request, attempt, attempt)
 
 def main():

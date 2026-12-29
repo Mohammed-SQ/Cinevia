@@ -1,0 +1,20 @@
+name: CINEVIA Live Readiness Dedup Bridge
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/live_draft_readiness.py'
+      - 'automation-tests/test_live_readiness_dedup_bridge.py'
+      - '.github/workflows/live-readiness-dedup-bridge.yml'
+permissions:
+  contents: read
+jobs:
+  bridge-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_live_draft_readiness.py
+      - run: python3 automation-tests/test_live_readiness_dedup_bridge.py
