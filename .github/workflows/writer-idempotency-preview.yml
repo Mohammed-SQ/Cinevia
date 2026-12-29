@@ -1,0 +1,19 @@
+name: CINEVIA Writer Idempotency Preview
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/writer_idempotency_gate.py'
+      - 'automation-tests/test_writer_idempotency_gate.py'
+      - '.github/workflows/writer-idempotency-preview.yml'
+permissions:
+  contents: read
+jobs:
+  idempotency-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_writer_idempotency_gate.py
