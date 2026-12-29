@@ -1,0 +1,19 @@
+name: CINEVIA Attempt Bound Remote Review
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/attempt_bound_remote_review.py'
+      - 'automation-tests/test_attempt_bound_remote_review.py'
+      - '.github/workflows/attempt-bound-remote-review.yml'
+permissions:
+  contents: read
+jobs:
+  review-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_attempt_bound_remote_review.py
