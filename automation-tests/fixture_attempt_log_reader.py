@@ -60,6 +60,9 @@ def fetch_job_log(job_id, token):
         location = exc.headers.get("Location")
         if not location:
             raise ValueError("BLOCKED_MISSING_LOG_REDIRECT")
+    # Log only the hostname, never the signed URL, path, query or credentials.
+    redirect_host = urllib.parse.urlsplit(location).hostname or "<missing>"
+    print("LOG_REDIRECT_HOST:", redirect_host, flush=True)
     download = validate_download_url(location)
     # Never attach GitHub credentials to the signed download URL.
     with urllib.request.urlopen(urllib.request.Request(download), timeout=20) as response:
