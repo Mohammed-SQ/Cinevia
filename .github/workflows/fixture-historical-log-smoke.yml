@@ -1,0 +1,30 @@
+name: CINEVIA Historical Job Log Read-Only Smoke Test
+
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/fixture_attempt_log_reader.py'
+      - '.github/workflows/fixture-historical-log-smoke.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  historical-log-smoke:
+    if: github.repository == 'Mohammed-SQ/Cinevia'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inspect real historical failed job without writes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 automation-tests/fixture_attempt_log_reader.py --run-id 49921217848 --attempt 1 | tee result.txt
+          grep -E '^FIXTURE_LOG_GATE: (BLOCKED_|FIXTURE_EVIDENCE_FOR_REVIEW_ONLY)' result.txt
+          grep -F 'Read-only evidence inspection; no repair or PR authorized.' result.txt
