@@ -3,11 +3,11 @@
 No writes, no repair authorization. Reject unexpected metadata and ambiguous logs.
 """
 import argparse
-import io
 import json
 import os
 import urllib.request
-import zipfile
+import urllib.parse
+import urllib.error
 from fixture_ci_evidence import parse_evidence
 from ci_failure_draft_gate import inspect, REPO
 
@@ -29,10 +29,42 @@ def fetch_json(path, token):
     with urllib.request.urlopen(req, timeout=20) as response:
         return json.load(response)
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+def validate_download_url(url):
+    parsed = urllib.parse.urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    allowed = ("results-receiver.actions.githubusercontent.com",
+               "objects.githubusercontent.com")
+    if (parsed.scheme != "https" or host not in allowed or
+            parsed.username or parsed.password or parsed.port not in (None, 443) or
+            parsed.fragment):
+        raise ValueError("BLOCKED_UNTRUSTED_LOG_REDIRECT")
+    return url
+
 def fetch_job_log(job_id, token):
-    req = urllib.request.Request(BASE + "/actions/jobs/" + str(job_id) + "/logs",
-                                 headers={"Authorization":"Bearer " + token})
-    with urllib.request.urlopen(req, timeout=20) as response:
+    api = BASE + "/actions/jobs/" + str(job_id) + "/logs"
+    req = urllib.request.Request(api, headers={
+        "Authorization": "Bearer " + token,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"})
+    opener = urllib.request.build_opener(NoRedirect)
+    try:
+        opener.open(req, timeout=20)
+        raise ValueError("BLOCKED_UNEXPECTED_LOG_RESPONSE")
+    except urllib.error.HTTPError as exc:
+        if exc.code != 302:
+            raise ValueError("BLOCKED_LOG_API_HTTP_" + str(exc.code)) from None
+        location = exc.headers.get("Location")
+        if not location:
+            raise ValueError("BLOCKED_MISSING_LOG_REDIRECT")
+    download = validate_download_url(location)
+    # Never attach GitHub credentials to the signed download URL.
+    with urllib.request.urlopen(urllib.request.Request(download), timeout=20) as response:
+        if urllib.parse.urlsplit(response.geturl()).hostname != urllib.parse.urlsplit(download).hostname:
+            raise ValueError("BLOCKED_DOWNLOAD_REDIRECT")
         raw = response.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError("Job log exceeds limit")
