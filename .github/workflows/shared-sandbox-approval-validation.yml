@@ -1,0 +1,19 @@
+name: CINEVIA Shared Sandbox Approval Wiring
+on:
+  pull_request:
+    branches: [samsung-remote-fix]
+    paths:
+      - '.github/workflows/sandbox-draft-manual-trigger.yml'
+      - '.github/workflows/shared-sandbox-approval-validation.yml'
+      - 'automation-tests/test_shared_sandbox_approval_wiring.py'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_shared_sandbox_approval_wiring.py

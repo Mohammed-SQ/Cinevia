@@ -47,6 +47,43 @@ jobs:
               raise SystemExit('BLOCKED: approval, context or fixture mismatch')
           print('SANDBOX_APPROVAL_GATE: PASS')
           PY
+      - name: Check out shared approval policy (read-only)
+        uses: actions/checkout@v4
+        with:
+          ref: automation-controller
+          path: controller-policy
+          persist-credentials: false
+      - name: Enforce shared fixture approval gate before writes
+        shell: bash
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, 'controller-policy/automation-tests')
+          from fixture_approval_gate import Request, EXPECTED_PATH, EXPECTED_FIXED, decision
+          p = Path(EXPECTED_PATH)
+          existing = subprocess.run(
+              ['gh', 'pr', 'list', '--state', 'all', '--head',
+               'automation/self-healing-fixture-draft', '--json', 'number', '--jq', 'length'],
+              check=True, capture_output=True, text=True)
+          duplicate = int(existing.stdout.strip()) > 0
+          request = Request(
+              os.environ['GITHUB_REPOSITORY'], 'automation-sandbox',
+              os.environ['GITHUB_ACTOR'], os.environ['GITHUB_EVENT_NAME'],
+              os.environ['APPROVAL'], EXPECTED_PATH,
+              p.read_text() if p.is_file() else '', EXPECTED_FIXED, duplicate)
+          result = decision(request)
+          print('SHARED_APPROVAL_GATE:', result)
+          if result != 'SANDBOX_DRAFT_ELIGIBLE_FOR_MANUAL_REVIEW':
+              raise SystemExit('BLOCKED: shared approval policy refused proposal')
+          PY
       - name: Validate fixture and create sandbox-only Draft PR
         shell: bash
         env:
