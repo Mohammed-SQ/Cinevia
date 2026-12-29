@@ -49,7 +49,19 @@ jobs:
           assert job["name"] == "repair-test" and job["conclusion"] == "failure"
           assert any(s["name"] == "Run self-healing test" and s["conclusion"] == "failure"
                      for s in job["steps"])
-          evidence = parse_evidence(fetch_job_log(job["id"], os.environ["GH_TOKEN"]))
+          log_text = fetch_job_log(job["id"], os.environ["GH_TOKEN"])
+          # Emit only aggregate formatting diagnostics, never log content.
+          import re
+          lines = log_text.splitlines()
+          marker_lines = [line for line in lines if "FIXTURE_ROOT_CAUSE:" in line]
+          print("LOG_DIAGNOSTIC_TOTAL_LINES:", len(lines))
+          print("LOG_DIAGNOSTIC_MARKER_LINES:", len(marker_lines))
+          print("LOG_DIAGNOSTIC_TIMESTAMP_PREFIXES:",
+                sum(bool(re.match(r"^\\d{4}-\\d\\d-\\d\\dT", line)) for line in marker_lines))
+          print("LOG_DIAGNOSTIC_ANSI_LINES:",
+                sum("\\x1b[" in line for line in marker_lines))
+          print("LOG_DIAGNOSTIC_EXACT_PARSE:", parse_evidence(log_text) is not None)
+          evidence = parse_evidence(log_text)
           print("PR82_LOG_EVIDENCE:", "MATCHED_KNOWN_FIXTURE" if evidence == (-1, 5) else "BLOCKED_MISSING_OR_AMBIGUOUS")
           print("REPAIR_AUTHORIZATION: DENIED - PR branch is not an approved sandbox repair target")
           assert evidence == (-1, 5), "Actual PR82 log evidence did not match"
