@@ -70,15 +70,25 @@ jobs:
                 sum(not line.lstrip().startswith("AssertionError:") for line in assertion_lines))
           def prefix_shape(line):
               prefix = line.split("AssertionError: FIXTURE_ROOT_CAUSE:", 1)[0]
-              if re.fullmatch(r"\\s*\\d+\\s+", prefix):
+              if prefix.strip().isdigit():
                   return "LINE_NUMBER"
-              if re.fullmatch(r"\\s*\\d{4}-\\d{2}-\\d{2}T[^ ]+\\s+", prefix):
-                  return "ISO_TIMESTAMP"
-              if re.fullmatch(r"\\s*##\\[[^\\]]+\\]\\s*", prefix):
-                  return "GITHUB_ANNOTATION"
-              if re.fullmatch(r"\\s*", prefix):
+              if prefix.strip() == "":
                   return "WHITESPACE"
+              if prefix.lstrip().startswith("##["):
+                  return "POSSIBLE_GITHUB_ANNOTATION"
+              if len(prefix) >= 20 and prefix[:4].isdigit() and prefix[4:5] == "-":
+                  return "POSSIBLE_ISO_TIMESTAMP"
               return "OTHER_UNRECOGNIZED"
+          def char_category(ch):
+              if ch.isdigit(): return "DIGIT"
+              if ch.isalpha(): return "LETTER"
+              if ch.isspace(): return "SPACE"
+              return "PUNCTUATION"
+          print("LOG_DIAGNOSTIC_PREFIX_CHAR_CATEGORIES:",
+                sorted({char_category(ch) for line in assertion_lines
+                        for ch in line.split("AssertionError: FIXTURE_ROOT_CAUSE:", 1)[0]}))
+          print("LOG_DIAGNOSTIC_PREFIX_START_CATEGORIES:",
+                [char_category(line[0]) if line else "EMPTY" for line in assertion_lines])
           print("LOG_DIAGNOSTIC_PREFIX_SHAPES:",
                 sorted({prefix_shape(line) for line in assertion_lines}))
           print("LOG_DIAGNOSTIC_PREFIX_LENGTHS:",
