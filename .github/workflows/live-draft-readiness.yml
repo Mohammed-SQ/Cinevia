@@ -1,0 +1,19 @@
+name: CINEVIA Live Draft Readiness Read Only
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/live_draft_readiness.py'
+      - 'automation-tests/test_live_draft_readiness.py'
+      - '.github/workflows/live-draft-readiness.yml'
+permissions:
+  contents: read
+jobs:
+  live-readiness-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_live_draft_readiness.py
