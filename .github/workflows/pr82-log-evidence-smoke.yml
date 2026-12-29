@@ -68,6 +68,22 @@ jobs:
                 sum(bool(MARKER.fullmatch(re.sub(r"^\\s*(?:\\d+\\s+)?", "", line))) for line in assertion_lines))
           print("LOG_DIAGNOSTIC_ASSERTION_HAS_PREFIX:",
                 sum(not line.lstrip().startswith("AssertionError:") for line in assertion_lines))
+          def prefix_shape(line):
+              prefix = line.split("AssertionError: FIXTURE_ROOT_CAUSE:", 1)[0]
+              if re.fullmatch(r"\\s*\\d+\\s+", prefix):
+                  return "LINE_NUMBER"
+              if re.fullmatch(r"\\s*\\d{4}-\\d{2}-\\d{2}T[^ ]+\\s+", prefix):
+                  return "ISO_TIMESTAMP"
+              if re.fullmatch(r"\\s*##\\[[^\\]]+\\]\\s*", prefix):
+                  return "GITHUB_ANNOTATION"
+              if re.fullmatch(r"\\s*", prefix):
+                  return "WHITESPACE"
+              return "OTHER_UNRECOGNIZED"
+          print("LOG_DIAGNOSTIC_PREFIX_SHAPES:",
+                sorted({prefix_shape(line) for line in assertion_lines}))
+          print("LOG_DIAGNOSTIC_PREFIX_LENGTHS:",
+                sorted(len(line.split("AssertionError: FIXTURE_ROOT_CAUSE:", 1)[0])
+                       for line in assertion_lines))
           print("LOG_DIAGNOSTIC_ASSERTION_HAS_SUFFIX:",
                 sum(bool(re.search(r"\\s+$", line)) for line in assertion_lines))
           print("LOG_DIAGNOSTIC_EXACT_PARSE:", parse_evidence(log_text) is not None)
