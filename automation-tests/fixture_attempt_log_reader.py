@@ -37,7 +37,8 @@ def validate_download_url(url):
     parsed = urllib.parse.urlsplit(url)
     host = (parsed.hostname or "").lower()
     allowed = ("results-receiver.actions.githubusercontent.com",
-               "objects.githubusercontent.com")
+               "objects.githubusercontent.com",
+               "productionresultssa3.blob.core.windows.net")
     if (parsed.scheme != "https" or host not in allowed or
             parsed.username or parsed.password or parsed.port not in (None, 443) or
             parsed.fragment):
@@ -65,9 +66,10 @@ def fetch_job_log(job_id, token):
     print("LOG_REDIRECT_HOST:", redirect_host, flush=True)
     download = validate_download_url(location)
     # Never attach GitHub credentials to the signed download URL.
-    with urllib.request.urlopen(urllib.request.Request(download), timeout=20) as response:
-        if urllib.parse.urlsplit(response.geturl()).hostname != urllib.parse.urlsplit(download).hostname:
-            raise ValueError("BLOCKED_DOWNLOAD_REDIRECT")
+    # Refuse a second redirect; never follow a new destination implicitly.
+    with opener.open(urllib.request.Request(download), timeout=20) as response:
+        if response.status != 200 or response.geturl() != download:
+            raise ValueError("BLOCKED_DOWNLOAD_RESPONSE")
         raw = response.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError("Job log exceeds limit")
