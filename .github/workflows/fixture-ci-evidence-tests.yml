@@ -1,0 +1,19 @@
+name: CINEVIA Fixture CI Evidence Parser
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/fixture_ci_evidence.py'
+      - 'automation-tests/test_fixture_ci_evidence.py'
+      - '.github/workflows/fixture-ci-evidence-tests.yml'
+permissions:
+  contents: read
+jobs:
+  evidence-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_fixture_ci_evidence.py
