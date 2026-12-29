@@ -60,6 +60,16 @@ jobs:
                 sum(bool(re.match(r"^\\d{4}-\\d\\d-\\d\\dT", line)) for line in marker_lines))
           print("LOG_DIAGNOSTIC_ANSI_LINES:",
                 sum("\\x1b[" in line for line in marker_lines))
+          from fixture_ci_evidence import MARKER
+          # Count assertion lines only, not Python source containing the marker.
+          assertion_lines = [line for line in lines if "AssertionError: FIXTURE_ROOT_CAUSE:" in line]
+          print("LOG_DIAGNOSTIC_ASSERTION_LINES:", len(assertion_lines))
+          print("LOG_DIAGNOSTIC_ASSERTION_STRICT_MATCHES:",
+                sum(bool(MARKER.fullmatch(re.sub(r"^\\s*(?:\\d+\\s+)?", "", line))) for line in assertion_lines))
+          print("LOG_DIAGNOSTIC_ASSERTION_HAS_PREFIX:",
+                sum(not line.lstrip().startswith("AssertionError:") for line in assertion_lines))
+          print("LOG_DIAGNOSTIC_ASSERTION_HAS_SUFFIX:",
+                sum(bool(re.search(r"\\s+$", line)) for line in assertion_lines))
           print("LOG_DIAGNOSTIC_EXACT_PARSE:", parse_evidence(log_text) is not None)
           evidence = parse_evidence(log_text)
           print("PR82_LOG_EVIDENCE:", "MATCHED_KNOWN_FIXTURE" if evidence == (-1, 5) else "BLOCKED_MISSING_OR_AMBIGUOUS")
