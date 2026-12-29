@@ -1,0 +1,31 @@
+name: CINEVIA Sandbox Concurrency Guard Read Only
+on:
+  workflow_dispatch:
+    inputs:
+      target_run_id:
+        description: 'Positive decimal GitHub Actions run ID'
+        required: true
+        type: string
+      attempt:
+        description: 'Positive decimal attempt number'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: sandbox-draft-${{ inputs.target_run_id }}-${{ inputs.attempt }}
+  cancel-in-progress: false
+jobs:
+  guard:
+    if: github.repository == 'Mohammed-SQ/Cinevia' && github.actor == 'Mohammed-SQ' && github.ref == 'refs/heads/automation-controller'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate dispatch target and print no-write decision
+        env:
+          TARGET_RUN_ID: ${{ inputs.target_run_id }}
+          TARGET_ATTEMPT: ${{ inputs.attempt }}
+        run: python3 automation-tests/concurrency_dispatch_guard.py

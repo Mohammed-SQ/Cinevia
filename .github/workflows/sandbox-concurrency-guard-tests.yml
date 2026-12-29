@@ -1,0 +1,20 @@
+name: CINEVIA Sandbox Concurrency Guard Tests
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - '.github/workflows/sandbox-concurrency-guard.yml'
+      - '.github/workflows/sandbox-concurrency-guard-tests.yml'
+      - 'automation-tests/concurrency_dispatch_guard.py'
+      - 'automation-tests/test_concurrency_dispatch_guard.py'
+permissions:
+  contents: read
+jobs:
+  guard-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_concurrency_dispatch_guard.py
