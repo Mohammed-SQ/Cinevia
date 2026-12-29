@@ -1,0 +1,19 @@
+name: CINEVIA Live PR Dedup Read Only Tests
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/live_pr_dedup.py'
+      - 'automation-tests/test_live_pr_dedup.py'
+      - '.github/workflows/live-pr-dedup-tests.yml'
+permissions:
+  contents: read
+jobs:
+  dedup-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_live_pr_dedup.py
