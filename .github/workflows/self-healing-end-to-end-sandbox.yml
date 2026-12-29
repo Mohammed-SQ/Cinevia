@@ -1,0 +1,18 @@
+name: CINEVIA Self-Healing End-to-End Sandbox
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/test_self_healing_end_to_end.py'
+      - '.github/workflows/self-healing-end-to-end-sandbox.yml'
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_self_healing_end_to_end.py
