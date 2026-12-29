@@ -1,0 +1,19 @@
+name: CINEVIA Live Remote State Read Only Tests
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/live_remote_state.py'
+      - 'automation-tests/test_live_remote_state.py'
+      - '.github/workflows/live-remote-state-tests.yml'
+permissions:
+  contents: read
+jobs:
+  remote-state-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_live_remote_state.py
