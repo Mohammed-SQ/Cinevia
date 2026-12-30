@@ -1,0 +1,20 @@
+name: CINEVIA Runner Bound Approval Tests
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - '.github/workflows/sandbox-concurrency-guard.yml'
+      - '.github/workflows/runner-bound-approval-tests.yml'
+      - 'automation-tests/runner_bound_approval.py'
+      - 'automation-tests/test_runner_bound_approval.py'
+permissions:
+  contents: read
+jobs:
+  runner-approval-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_runner_bound_approval.py

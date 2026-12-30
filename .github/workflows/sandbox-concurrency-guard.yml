@@ -10,6 +10,10 @@ on:
         description: 'Positive decimal attempt number'
         required: true
         type: string
+      confirmation:
+        description: 'Exact explicit confirmation CREATE_SANDBOX_DRAFT (read-only)'
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -28,4 +32,13 @@ jobs:
         env:
           TARGET_RUN_ID: ${{ inputs.target_run_id }}
           TARGET_ATTEMPT: ${{ inputs.attempt }}
-        run: python3 automation-tests/concurrency_dispatch_guard.py
+          APPROVAL_CONFIRMATION: ${{ inputs.confirmation }}
+          RUNNER_REPOSITORY: ${{ github.repository }}
+          RUNNER_ACTOR: ${{ github.actor }}
+          RUNNER_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          RUNNER_EVENT: ${{ github.event_name }}
+          RUNNER_REF: ${{ github.ref }}
+          RUNNER_WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          python3 automation-tests/concurrency_dispatch_guard.py
+          python3 automation-tests/runner_bound_approval.py
