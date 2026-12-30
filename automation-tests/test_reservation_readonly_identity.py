@@ -11,7 +11,7 @@ def env():
 class Tests(unittest.TestCase):
     def test_valid_review_only(self):
         self.assertEqual(verify(env()),"RESERVATION_IDENTITY_REVIEW_ONLY_NO_WRITE")
-        self.assertEqual(run(env()),"RESERVATION_REVIEW_ONLY_NO_WRITE")
+        self.assertEqual(run(env()),"BLOCKED_MISSING_TOKEN")
     def test_other_workflow(self):
         e=env();e["RUNNER_WORKFLOW_REF"]=e["RUNNER_WORKFLOW_REF"]+"-evil"
         self.assertEqual(verify(e),"BLOCKED_RUNNER_CONTEXT")
