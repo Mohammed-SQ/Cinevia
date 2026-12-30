@@ -1,0 +1,19 @@
+name: CINEVIA Replay Prewrite Preview Tests
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/replay_prewrite_guard.py'
+      - 'automation-tests/test_replay_prewrite_guard.py'
+      - '.github/workflows/replay-prewrite-preview-tests.yml'
+permissions:
+  contents: read
+jobs:
+  replay-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_replay_prewrite_guard.py
