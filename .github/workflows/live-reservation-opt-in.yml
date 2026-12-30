@@ -1,0 +1,46 @@
+name: CINEVIA Opt In Atomic Reservation Sandbox
+on:
+  workflow_dispatch:
+    inputs:
+      target_run_id:
+        description: 'Exact failed sandbox run ID'
+        required: true
+        type: string
+      attempt:
+        description: 'Exact failed run attempt'
+        required: true
+        type: string
+      confirmation:
+        description: 'Enter RESERVE_SANDBOX_APPROVAL_ONCE to create a durable marker'
+        required: true
+        type: string
+permissions:
+  contents: write
+  actions: read
+  pull-requests: read
+concurrency:
+  group: sandbox-draft-${{ inputs.target_run_id }}-${{ inputs.attempt }}
+  cancel-in-progress: false
+jobs:
+  reservation:
+    if: github.repository == 'Mohammed-SQ/Cinevia' && github.actor == 'Mohammed-SQ' && github.triggering_actor == 'Mohammed-SQ' && github.ref == 'refs/heads/automation-controller'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reserve only after independent live checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_RUN_ID: ${{ inputs.target_run_id }}
+          TARGET_ATTEMPT: ${{ inputs.attempt }}
+          RESERVATION_CONFIRMATION: ${{ inputs.confirmation }}
+          RUNNER_REPOSITORY: ${{ github.repository }}
+          RUNNER_ACTOR: ${{ github.actor }}
+          RUNNER_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          RUNNER_EVENT: ${{ github.event_name }}
+          RUNNER_REF: ${{ github.ref }}
+          RUNNER_WORKFLOW_REF: ${{ github.workflow_ref }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: python3 automation-tests/live_reservation_opt_in.py
