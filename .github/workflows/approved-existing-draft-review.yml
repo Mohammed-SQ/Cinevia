@@ -1,0 +1,30 @@
+name: CINEVIA Approved Existing Sandbox Draft Review
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type REVIEW_EXISTING_SANDBOX_DRAFT'
+        required: true
+        type: string
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: cinevia-existing-draft-review
+  cancel-in-progress: false
+jobs:
+  approved-review:
+    if: github.repository == 'Mohammed-SQ/Cinevia' && github.ref == 'refs/heads/automation-controller' && github.actor == 'Mohammed-SQ' && inputs.confirmation == 'REVIEW_EXISTING_SANDBOX_DRAFT'
+    environment: sandbox-approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify existing bot-created Draft PR 70 against live GitHub state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 automation-tests/existing_draft_live.py
+      - name: Report no-write result
+        run: echo "Verified existing sandbox Draft only. No reservation, PR creation, merge or deploy."
