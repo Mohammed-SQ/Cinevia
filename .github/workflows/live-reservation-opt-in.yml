@@ -11,11 +11,11 @@ on:
         required: true
         type: string
       confirmation:
-        description: 'Enter RESERVE_SANDBOX_APPROVAL_ONCE to create a durable marker'
+        description: 'Enter REVIEW_SANDBOX_RESERVATION to validate readiness without writing'
         required: true
         type: string
 permissions:
-  contents: write
+  contents: read
   actions: read
   pull-requests: read
 concurrency:
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Reserve only after independent live checks
+      - name: Review reservation readiness without writes
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET_RUN_ID: ${{ inputs.target_run_id }}
