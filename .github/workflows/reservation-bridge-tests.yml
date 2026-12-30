@@ -1,0 +1,19 @@
+name: CINEVIA Reservation Bridge No Write Tests
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/reservation_bridge.py'
+      - 'automation-tests/test_reservation_bridge.py'
+      - '.github/workflows/reservation-bridge-tests.yml'
+permissions:
+  contents: read
+jobs:
+  bridge-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_reservation_bridge.py
