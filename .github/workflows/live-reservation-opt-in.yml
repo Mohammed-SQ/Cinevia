@@ -23,6 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   reservation:
+    environment: sandbox-approval
     if: github.repository == 'Mohammed-SQ/Cinevia' && github.actor == 'Mohammed-SQ' && github.triggering_actor == 'Mohammed-SQ' && github.ref == 'refs/heads/automation-controller'
     runs-on: ubuntu-latest
     timeout-minutes: 5

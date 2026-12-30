@@ -42,3 +42,15 @@ def inspect(run_id, attempt_number, token, fetch=fetch_json):
         return assess(run,attempt,run_id)
     except Exception:
         return "BLOCKED_API_ERROR"
+
+def assess_sandbox_fixture(run, attempt, run_id):
+    """Exact sandbox workflow attestation, separate from controller-run policy."""
+    if not isinstance(run,dict) or not isinstance(attempt,dict):
+        return "BLOCKED_MALFORMED_RUN"
+    if (run.get("path")!=".github/workflows/self-healing-test.yml"
+        or run.get("name")!="CINEVIA Self-Healing Test"
+        or run.get("head_branch")!="automation-sandbox"):
+        return "BLOCKED_UNTRUSTED_SANDBOX_WORKFLOW"
+    # Reuse the strict run/attempt/failure checks without weakening original policy.
+    scoped=dict(run,head_branch="automation-controller")
+    return assess(scoped,attempt,run_id)

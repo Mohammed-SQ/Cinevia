@@ -1,0 +1,48 @@
+name: CINEVIA Approved Existing Sandbox Draft Review
+on:
+  workflow_dispatch:
+    inputs:
+      target_run_id:
+        description: 'Exact failed CINEVIA Self-Healing Test run ID'
+        required: true
+        type: string
+      attempt:
+        description: 'Exact failed attempt number'
+        required: true
+        type: string
+      confirmation:
+        description: 'Type REVIEW_EXISTING_SANDBOX_DRAFT'
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: cinevia-existing-draft-review-${{ inputs.target_run_id }}-${{ inputs.attempt }}
+  cancel-in-progress: false
+jobs:
+  approved-review:
+    if: github.repository == 'Mohammed-SQ/Cinevia' && github.ref == 'refs/heads/automation-controller' && github.actor == 'Mohammed-SQ' && inputs.confirmation == 'REVIEW_EXISTING_SANDBOX_DRAFT'
+    environment: sandbox-approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact failed sandbox attempt and existing Draft PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_RUN_ID: ${{ inputs.target_run_id }}
+          TARGET_ATTEMPT: ${{ inputs.attempt }}
+        run: |
+          python3 - <<'PY'
+          import os,sys
+          sys.path.insert(0,"automation-tests")
+          from approved_sandbox_handoff import inspect
+          result=inspect(int(os.environ["TARGET_RUN_ID"]),int(os.environ["TARGET_ATTEMPT"]),os.environ["GH_TOKEN"])
+          print("SANDBOX_HANDOFF:",result)
+          if result!="APPROVED_SANDBOX_HANDOFF_REVIEW_ONLY_NO_WRITE":
+              raise SystemExit(1)
+          PY
