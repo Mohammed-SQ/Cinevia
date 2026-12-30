@@ -1,0 +1,19 @@
+name: CINEVIA Atomic Replay Reservation Tests
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/atomic_replay_reservation.py'
+      - 'automation-tests/test_atomic_replay_reservation.py'
+      - '.github/workflows/atomic-replay-reservation-tests.yml'
+permissions:
+  contents: read
+jobs:
+  reservation-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_atomic_replay_reservation.py
