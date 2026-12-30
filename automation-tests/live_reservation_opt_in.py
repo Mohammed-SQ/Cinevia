@@ -1,7 +1,7 @@
 """Read-only reservation readiness review; never calls the GitHub create-ref API."""
 import os
 import re
-from runner_bound_approval import from_environment
+from reservation_readonly_identity import verify
 
 EXPECTED_WORKFLOW = "Mohammed-SQ/Cinevia/.github/workflows/live-reservation-opt-in.yml@refs/heads/automation-controller"
 
@@ -21,10 +21,7 @@ def run(env, live_check=None):
         return "BLOCKED_INVALID_ATTEMPT"
     if not re.fullmatch(r"[0-9a-f]{40}",env.get("GITHUB_SHA","")):
         return "BLOCKED_SHA"
-    # Shared policy is intentionally unchanged: it authorizes only the original
-    # read-only guard. The dedicated workflow remains blocked until a separate
-    # identity-policy review. No write-capable path exists in this module.
-    if from_environment(env) != "TRUSTED_DISPATCH_CONTEXT_REVIEW_ONLY_NO_WRITE":
+    if verify(env) != "RESERVATION_IDENTITY_REVIEW_ONLY_NO_WRITE":
         return "BLOCKED_SHARED_APPROVAL_POLICY"
     return "RESERVATION_REVIEW_ONLY_NO_WRITE"
 
