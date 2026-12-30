@@ -10,7 +10,7 @@ def env():
       RUNNER_WORKFLOW_REF="Mohammed-SQ/Cinevia/.github/workflows/live-reservation-opt-in.yml@refs/heads/automation-controller")
 class Tests(unittest.TestCase):
     def test_shared_policy_blocks_no_write(self):
-        self.assertEqual(run(env()),"RESERVATION_REVIEW_ONLY_NO_WRITE")
+        self.assertEqual(run(env()),"BLOCKED_MISSING_TOKEN")
     def test_requires_confirmation(self):
         e=env();e["RESERVATION_CONFIRMATION"]=""
         self.assertEqual(run(e),"BLOCKED_RESERVATION_CONFIRMATION")

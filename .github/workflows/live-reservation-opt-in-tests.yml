@@ -9,6 +9,7 @@ on:
       - 'automation-tests/reservation_readonly_identity.py'
       - 'automation-tests/test_reservation_readonly_identity.py'
       - 'automation-tests/test_live_reservation_opt_in.py'
+      - 'automation-tests/test_live_reservation_integration.py'
 permissions:
   contents: read
 jobs:
@@ -20,3 +21,4 @@ jobs:
           persist-credentials: false
       - run: python3 automation-tests/test_live_reservation_opt_in.py
       - run: python3 automation-tests/test_reservation_readonly_identity.py
+      - run: python3 automation-tests/test_live_reservation_integration.py

@@ -2,10 +2,12 @@
 import os
 import re
 from reservation_readonly_identity import verify
+from target_run_attestation import inspect as inspect_run
+from attempt_bound_remote_review import review as review_remote
 
 EXPECTED_WORKFLOW = "Mohammed-SQ/Cinevia/.github/workflows/live-reservation-opt-in.yml@refs/heads/automation-controller"
 
-def run(env, live_check=None):
+def run(env, attest=inspect_run, remote_check=review_remote):
     if env.get("RESERVATION_CONFIRMATION") != "REVIEW_SANDBOX_RESERVATION":
         return "BLOCKED_RESERVATION_CONFIRMATION"
     if (env.get("RUNNER_REPOSITORY") != "Mohammed-SQ/Cinevia"
@@ -23,6 +25,20 @@ def run(env, live_check=None):
         return "BLOCKED_SHA"
     if verify(env) != "RESERVATION_IDENTITY_REVIEW_ONLY_NO_WRITE":
         return "BLOCKED_SHARED_APPROVAL_POLICY"
+    token=env.get("GH_TOKEN","")
+    if not isinstance(token,str) or not token:
+        return "BLOCKED_MISSING_TOKEN"
+    run_id=int(env["TARGET_RUN_ID"])
+    attempt=int(env["TARGET_ATTEMPT"])
+    try:
+        result=attest(run_id,attempt,token)
+        if result!="ATTESTED_FAILURE_REVIEW_ONLY_NO_WRITE":
+            return "BLOCKED_ATTESTATION:"+str(result)
+        result=remote_check(run_id,attempt,run_id,attempt,True,token)
+        if result!="ATTEMPT_BOUND_REMOTE_REVIEW_ONLY_NO_WRITE":
+            return "BLOCKED_REMOTE_REVIEW:"+str(result)
+    except Exception:
+        return "BLOCKED_LIVE_API_ERROR"
     return "RESERVATION_REVIEW_ONLY_NO_WRITE"
 
 if __name__=="__main__":
