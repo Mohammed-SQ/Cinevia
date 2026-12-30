@@ -1,0 +1,19 @@
+name: CINEVIA Live Reservation Opt In Tests
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - '.github/workflows/live-reservation-opt-in.yml'
+      - '.github/workflows/live-reservation-opt-in-tests.yml'
+      - 'automation-tests/live_reservation_opt_in.py'
+      - 'automation-tests/test_live_reservation_opt_in.py'
+permissions:
+  contents: read
+jobs:
+  reservation-opt-in-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 automation-tests/test_live_reservation_opt_in.py
