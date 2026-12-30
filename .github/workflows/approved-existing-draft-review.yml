@@ -30,6 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: automation-controller
           persist-credentials: false
       - name: Verify exact failed sandbox attempt and existing Draft PR
         env:
