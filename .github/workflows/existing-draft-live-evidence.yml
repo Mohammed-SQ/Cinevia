@@ -1,0 +1,23 @@
+name: CINEVIA Existing Sandbox Draft Live Evidence
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/existing_draft_handoff.py'
+      - 'automation-tests/existing_draft_live.py'
+      - '.github/workflows/existing-draft-live-evidence.yml'
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  verify-existing-sandbox-draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check real bot-created sandbox Draft PR 70
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 automation-tests/existing_draft_live.py
