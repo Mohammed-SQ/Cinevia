@@ -1,0 +1,28 @@
+# Registration stub on the default branch. Real review code is only on automation-controller.
+name: CINEVIA Approved Existing Sandbox Draft Review
+on:
+  workflow_dispatch:
+    inputs:
+      target_run_id:
+        description: 'Exact failed CINEVIA Self-Healing Test run ID'
+        required: true
+        type: string
+      attempt:
+        description: 'Exact failed attempt number'
+        required: true
+        type: string
+      confirmation:
+        description: 'Type REVIEW_EXISTING_SANDBOX_DRAFT'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  default-branch-safety:
+    if: github.ref == 'refs/heads/samsung-remote-fix'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Block dispatch from website branch
+        run: |
+          echo "BLOCKED: Select automation-controller in Run workflow."
+          exit 1
