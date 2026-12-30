@@ -42,3 +42,16 @@ jobs:
         run: |
           python3 automation-tests/concurrency_dispatch_guard.py
           python3 automation-tests/runner_bound_approval.py
+      - name: Check real failed run and remote state (read-only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_RUN_ID: ${{ inputs.target_run_id }}
+          TARGET_ATTEMPT: ${{ inputs.attempt }}
+          APPROVAL_CONFIRMATION: ${{ inputs.confirmation }}
+          RUNNER_REPOSITORY: ${{ github.repository }}
+          RUNNER_ACTOR: ${{ github.actor }}
+          RUNNER_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          RUNNER_EVENT: ${{ github.event_name }}
+          RUNNER_REF: ${{ github.ref }}
+          RUNNER_WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: python3 automation-tests/live_prewrite_dispatch.py
