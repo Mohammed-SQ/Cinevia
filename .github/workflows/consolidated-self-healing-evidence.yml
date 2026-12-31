@@ -4,6 +4,8 @@ on:
     branches: [automation-controller]
     paths:
       - 'automation-tests/consolidated_self_healing_evidence.py'
+      - 'automation-tests/final_sandbox_orchestrator.py'
+      - 'automation-tests/test_final_sandbox_orchestrator.py'
       - '.github/workflows/consolidated-self-healing-evidence.yml'
   workflow_dispatch:
 permissions:
@@ -21,7 +23,9 @@ jobs:
       - name: Three live read-only evidence checks in one run
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 automation-tests/consolidated_self_healing_evidence.py
+        run: |
+          python3 automation-tests/consolidated_self_healing_evidence.py
+          python3 automation-tests/final_sandbox_orchestrator.py
       - name: All relevant local negative and concurrency tests
         run: |
           python3 automation-tests/test_approved_sandbox_handoff.py
@@ -32,3 +36,4 @@ jobs:
           python3 automation-tests/test_sandbox_draft_writer.py
           python3 automation-tests/test_existing_or_new_draft.py
           python3 automation-tests/test_self_healing_end_to_end.py
+          python3 automation-tests/test_final_sandbox_orchestrator.py
