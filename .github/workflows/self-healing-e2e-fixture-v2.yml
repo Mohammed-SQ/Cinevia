@@ -1,0 +1,23 @@
+name: CINEVIA Isolated E2E Fixture V2
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-failure:
+    if: github.repository == 'Mohammed-SQ/Cinevia' && github.ref == 'refs/heads/automation-sandbox' && github.actor == 'Mohammed-SQ'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deliberately failing isolated fixture only
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("automation-tests/self_healing_e2e_fixture_case2.py")
+          assert p.exists(), "SANDBOX_E2E_FIXTURE_V2_MISSING"
+          assert "return a * b" in p.read_text(), "SANDBOX_E2E_FIXTURE_V2_UNEXPECTED"
+          raise SystemExit("SANDBOX_E2E_FIXTURE_V2_EXPECTED_FAILURE")
+          PY
