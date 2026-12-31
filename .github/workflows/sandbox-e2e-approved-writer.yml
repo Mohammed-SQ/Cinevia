@@ -28,6 +28,7 @@ jobs:
           python3 automation-tests/consolidated_self_healing_evidence.py
           python3 automation-tests/final_sandbox_orchestrator.py
           python3 automation-tests/verify_second_sandbox_draft.py
+          python3 automation-tests/sandbox_e2e_draft_writer.py
       - name: Run all writer safety and duplicate contracts together
         run: |
           python3 automation-tests/test_sandbox_e2e_draft_writer.py

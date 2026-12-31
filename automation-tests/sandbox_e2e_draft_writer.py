@@ -60,3 +60,35 @@ def write_or_reuse(token,approval,attestation,reservation,client=api_call):
         return "BLOCKED_API_"+str(exc.code)
     except Exception:
         return "BLOCKED_API_ERROR"
+
+def verify_existing_draft_read_only(token,client=api_call):
+    """Execute writer's actual duplicate-handling path without a write token scope.
+
+    This is not authorization for a new Draft. Never call POST here.
+    """
+    if not token:return "BLOCKED_TOKEN"
+    try:
+        head=client(token,"GET","/branches/"+HEAD)
+        base=client(token,"GET","/branches/"+BASE)
+        diff=client(token,"GET","/compare/"+BASE+"..."+HEAD)
+        prs=client(token,"GET","/pulls?state=open&per_page=100")
+        if (head.get("name")!=HEAD or base.get("name")!=BASE or
+            not isinstance(diff.get("files"),list) or len(diff["files"])!=1 or
+            diff["files"][0].get("filename")!=PATH or
+            diff["files"][0].get("status")!="added" or
+            not isinstance(prs,list) or len(prs)>=100):
+            return "BLOCKED_REMOTE_SCOPE"
+        matches=[p for p in prs if p.get("head",{}).get("ref")==HEAD]
+        if len(matches)!=1:return "BLOCKED_MISSING_OR_AMBIGUOUS_DRAFT"
+        pr=matches[0]
+        if pr.get("draft") is not True or pr.get("base",{}).get("ref")!=BASE:
+            return "BLOCKED_INVALID_DRAFT"
+        return "EXISTING_SANDBOX_DRAFT_REUSED_NO_WRITE"
+    except Exception:
+        return "BLOCKED_REMOTE_API_ERROR"
+
+if __name__=="__main__":
+    import os,sys
+    verdict=verify_existing_draft_read_only(os.getenv("GH_TOKEN",""))
+    print("LIVE_DRAFT_WRITER_READ_ONLY:",verdict)
+    sys.exit(0 if verdict=="EXISTING_SANDBOX_DRAFT_REUSED_NO_WRITE" else 1)
