@@ -8,6 +8,8 @@ on:
       - 'automation-tests/test_final_sandbox_orchestrator.py'
       - 'automation-tests/verify_second_sandbox_draft.py'
       - 'automation-tests/test_verify_second_sandbox_draft.py'
+      - 'automation-tests/new_failure_e2e_gate.py'
+      - 'automation-tests/test_new_failure_e2e_gate.py'
       - '.github/workflows/consolidated-self-healing-evidence.yml'
   workflow_dispatch:
 permissions:
@@ -41,3 +43,4 @@ jobs:
           python3 automation-tests/test_self_healing_end_to_end.py
           python3 automation-tests/test_final_sandbox_orchestrator.py
           python3 automation-tests/test_verify_second_sandbox_draft.py
+          python3 automation-tests/test_new_failure_e2e_gate.py
