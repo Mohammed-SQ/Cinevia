@@ -8,6 +8,7 @@ import os
 import re
 import sys
 from atomic_replay_reservation import reserve
+from target_run_attestation import fetch_json, assess_sandbox_fixture
 
 def probe(run_id,attempt,sha,token):
     if os.getenv("GITHUB_REPOSITORY")!="Mohammed-SQ/Cinevia":
@@ -18,10 +19,19 @@ def probe(run_id,attempt,sha,token):
         return "BLOCKED_ACTOR"
     if os.getenv("SANDBOX_APPROVAL_CONFIRMED")!="PROBE_ATOMIC_REF_ONCE":
         return "BLOCKED_CONFIRMATION"
-    if type(run_id) is not int or type(attempt) is not int or run_id<=0 or attempt<=0:
-        return "BLOCKED_TARGET"
+    if run_id != 49921217848 or attempt != 1:
+        return "BLOCKED_OUTSIDE_FIXED_SANDBOX_FIXTURE"
     if not isinstance(sha,str) or re.fullmatch(r"[0-9a-f]{40}",sha) is None or not token:
         return "BLOCKED_INPUT"
+    # Re-attest with the write job token immediately before attempting create-ref.
+    try:
+        run=fetch_json(f"/actions/runs/{run_id}",token)
+        observed=fetch_json(f"/actions/runs/{run_id}/attempts/{attempt}",token)
+        if (run.get("run_attempt")!=attempt or run.get("head_sha")!=sha
+            or assess_sandbox_fixture(run,observed,run_id)!="ATTESTED_FAILURE_REVIEW_ONLY_NO_WRITE"):
+            return "BLOCKED_WRITE_TIME_ATTESTATION"
+    except Exception:
+        return "BLOCKED_WRITE_TIME_API_ERROR"
     # The reservation primitive itself makes the atomic create-ref call.
     # Both workers start together; the GitHub API must accept only one.
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:

@@ -27,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: automation-controller
           persist-credentials: false
       - id: verify
         env:
@@ -56,9 +57,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: automation-controller
           persist-credentials: false
       - name: Atomically create one sandbox-only marker, reject second
         env:
