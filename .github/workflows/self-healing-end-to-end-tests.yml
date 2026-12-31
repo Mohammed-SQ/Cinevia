@@ -14,6 +14,8 @@ on:
       - 'automation-tests/test_approved_sandbox_handoff.py'
       - 'automation-tests/approved_reservation_decision.py'
       - 'automation-tests/test_approved_reservation_decision.py'
+      - 'automation-tests/approved_reservation_remote.py'
+      - 'automation-tests/test_approved_reservation_remote.py'
       - 'automation-tests/test_self_healing_end_to_end.py'
       - '.github/workflows/self-healing-end-to-end-tests.yml'
 permissions:
@@ -32,3 +34,4 @@ jobs:
       - run: python3 automation-tests/test_existing_or_new_draft.py
       - run: python3 automation-tests/test_approved_sandbox_handoff.py
       - run: python3 automation-tests/test_approved_reservation_decision.py
+      - run: python3 automation-tests/test_approved_reservation_remote.py
