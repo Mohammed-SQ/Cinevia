@@ -1,0 +1,73 @@
+name: CINEVIA Atomic Sandbox Ref Probe
+on:
+  workflow_dispatch:
+    inputs:
+      target_run_id:
+        description: 'Exact previously verified sandbox failure run'
+        required: true
+        type: string
+      attempt:
+        description: 'Exact attempt'
+        required: true
+        type: string
+      confirmation:
+        description: 'Type PROBE_ATOMIC_REF_ONCE'
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.repository == 'Mohammed-SQ/Cinevia' && github.ref == 'refs/heads/automation-controller' && github.actor == 'Mohammed-SQ' && inputs.confirmation == 'PROBE_ATOMIC_REF_ONCE'
+    environment: sandbox-approval
+    runs-on: ubuntu-latest
+    outputs:
+      target_sha: ${{ steps.verify.outputs.target_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: automation-controller
+          persist-credentials: false
+      - id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_RUN_ID: ${{ inputs.target_run_id }}
+          TARGET_ATTEMPT: ${{ inputs.attempt }}
+        run: |
+          python3 - <<'PY'
+          import os,sys
+          sys.path.insert(0,'automation-tests')
+          from target_run_attestation import fetch_json,assess_sandbox_fixture
+          run_id=int(os.environ['TARGET_RUN_ID'])
+          attempt=int(os.environ['TARGET_ATTEMPT'])
+          token=os.environ['GH_TOKEN']
+          run=fetch_json(f'/actions/runs/{run_id}',token)
+          observed=fetch_json(f'/actions/runs/{run_id}/attempts/{attempt}',token)
+          assert run.get('run_attempt')==attempt,'BLOCKED_ATTEMPT_MISMATCH'
+          assert assess_sandbox_fixture(run,observed,run_id)=='ATTESTED_FAILURE_REVIEW_ONLY_NO_WRITE','BLOCKED_UNTRUSTED_RUN'
+          sha=run.get('head_sha','')
+          assert len(sha)==40 and all(c in '0123456789abcdef' for c in sha),'BLOCKED_SHA'
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write('target_sha='+sha+'\n')
+          PY
+  probe:
+    needs: verify
+    if: needs.verify.result == 'success' && github.ref == 'refs/heads/automation-controller' && github.actor == 'Mohammed-SQ'
+    environment: sandbox-approval
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: automation-controller
+          persist-credentials: false
+      - name: Atomically create one sandbox-only marker, reject second
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_RUN_ID: ${{ inputs.target_run_id }}
+          TARGET_ATTEMPT: ${{ inputs.attempt }}
+          TARGET_SHA: ${{ needs.verify.outputs.target_sha }}
+          SANDBOX_APPROVAL_CONFIRMED: ${{ inputs.confirmation }}
+        run: python3 automation-tests/sandbox_atomic_live_probe.py
