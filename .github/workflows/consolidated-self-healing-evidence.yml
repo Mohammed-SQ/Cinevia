@@ -1,0 +1,31 @@
+name: CINEVIA Consolidated Self-Healing Evidence
+on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - 'automation-tests/consolidated_self_healing_evidence.py'
+      - '.github/workflows/consolidated-self-healing-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+jobs:
+  consolidated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Three live read-only evidence checks in one run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 automation-tests/consolidated_self_healing_evidence.py
+      - name: All relevant local negative and concurrency tests
+        run: |
+          python3 automation-tests/test_approved_sandbox_handoff.py
+          python3 automation-tests/test_approved_reservation_decision.py
+          python3 automation-tests/test_approved_reservation_remote.py
+          python3 automation-tests/test_atomic_reservation_concurrency.py
+          python3 automation-tests/test_sandbox_atomic_live_probe.py
