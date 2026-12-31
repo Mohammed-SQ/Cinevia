@@ -1,0 +1,37 @@
+name: CINEVIA Sandbox E2E Live Draft
+on:
+  workflow_dispatch:
+    inputs:
+      failed_run_id:
+        description: 'Verified failed sandbox workflow run ID'
+        required: true
+        type: string
+      failed_attempt:
+        description: 'Failed run attempt'
+        required: true
+        type: string
+      confirmation:
+        description: 'Type AUTHORIZE_SANDBOX_DRAFT_ONLY'
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+jobs:
+  approved-sandbox-draft:
+    if: github.repository == 'Mohammed-SQ/Cinevia' && github.ref == 'refs/heads/automation-controller' && github.actor == 'Mohammed-SQ' && inputs.confirmation == 'AUTHORIZE_SANDBOX_DRAFT_ONLY'
+    environment: sandbox-approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run verified sandbox-only E2E writer
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.failed_run_id }}
+          RUN_ATTEMPT: ${{ inputs.failed_attempt }}
+          E2E_APPROVAL: AUTHORIZE_SANDBOX_DRAFT_ONLY
+        run: python3 automation-tests/sandbox_live_e2e_writer.py
