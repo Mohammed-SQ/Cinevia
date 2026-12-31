@@ -1,0 +1,28 @@
+# Default-branch registration only. Real write probe is on automation-controller.
+name: CINEVIA Atomic Sandbox Ref Probe
+on:
+  workflow_dispatch:
+    inputs:
+      target_run_id:
+        description: 'Exact previously verified sandbox failure run'
+        required: true
+        type: string
+      attempt:
+        description: 'Exact attempt'
+        required: true
+        type: string
+      confirmation:
+        description: 'Type PROBE_ATOMIC_REF_ONCE'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  default-branch-safety:
+    if: github.ref == 'refs/heads/samsung-remote-fix'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reject default branch execution
+        run: |
+          echo "BLOCKED: Select automation-controller for this manual probe."
+          exit 1
