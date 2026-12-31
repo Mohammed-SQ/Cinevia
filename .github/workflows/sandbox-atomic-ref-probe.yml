@@ -52,7 +52,7 @@ jobs:
           PY
   probe:
     needs: verify
-    if: needs.verify.result == 'success'
+    if: needs.verify.result == 'success' && github.ref == 'refs/heads/automation-controller' && github.actor == 'Mohammed-SQ'
     environment: sandbox-approval
     runs-on: ubuntu-latest
     permissions:

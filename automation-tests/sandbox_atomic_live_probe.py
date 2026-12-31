@@ -4,11 +4,38 @@ Not a production replay reservation or authorization to create Draft PRs.
 Requires a human-approved environment in the calling workflow.
 """
 import concurrent.futures
+import json
+import urllib.request
+import urllib.error
 import os
 import re
 import sys
-from atomic_replay_reservation import reserve
+from atomic_replay_reservation import reservation_ref
 from target_run_attestation import fetch_json, assess_sandbox_fixture
+
+def create_probe_ref(run_id, attempt, sha, token):
+    # Never consume the actual replay reservation marker in a probe.
+    ref = reservation_ref(run_id, attempt).replace(
+        "refs/heads/automation-approval-used/",
+        "refs/heads/automation-atomic-probe/")
+    payload = json.dumps({"ref":ref,"sha":sha}).encode()
+    request = urllib.request.Request(
+        "https://api.github.com/repos/Mohammed-SQ/Cinevia/git/refs",
+        data=payload, method="POST",
+        headers={"Authorization":"Bearer "+token,
+                 "Accept":"application/vnd.github+json",
+                 "Content-Type":"application/json",
+                 "X-GitHub-Api-Version":"2022-11-28"})
+    try:
+        with urllib.request.urlopen(request,timeout=20) as response:
+            body=json.load(response)
+            if response.status==201 and body.get("ref")==ref:
+                return "PROBE_REF_CREATED"
+            return "BLOCKED_UNEXPECTED_CREATE_RESPONSE"
+    except urllib.error.HTTPError as exc:
+        return "PROBE_REF_ALREADY_EXISTS_OR_INVALID" if exc.code==422 else "BLOCKED_CREATE_ERROR"
+    except Exception:
+        return "BLOCKED_CREATE_ERROR"
 
 def probe(run_id,attempt,sha,token):
     if os.getenv("GITHUB_REPOSITORY")!="Mohammed-SQ/Cinevia":
@@ -35,14 +62,14 @@ def probe(run_id,attempt,sha,token):
     # The reservation primitive itself makes the atomic create-ref call.
     # Both workers start together; the GitHub API must accept only one.
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-        results=list(executor.map(lambda _:reserve(run_id,attempt,sha,token,verified=True),range(2)))
-    if sorted(results)!=sorted(["RESERVATION_CREATED_NO_WRITE_AUTHORIZATION",
-                                "BLOCKED_ALREADY_RESERVED_OR_INVALID"]):
+        results=list(executor.map(lambda _:create_probe_ref(run_id,attempt,sha,token),range(2)))
+    if sorted(results)!=sorted(["PROBE_REF_CREATED",
+                                "PROBE_REF_ALREADY_EXISTS_OR_INVALID"]):
         return "BLOCKED_UNEXPECTED_CONCURRENCY_RESULT:"+",".join(sorted(results))
-    return "ONE_ATOMIC_REF_CREATED_SECOND_BLOCKED_NO_DRAFT_WRITE"
+    return "ONE_ISOLATED_PROBE_REF_CREATED_SECOND_BLOCKED"
 
 if __name__=="__main__":
     result=probe(int(os.environ["TARGET_RUN_ID"]),int(os.environ["TARGET_ATTEMPT"]),
                  os.environ["TARGET_SHA"],os.environ["GH_TOKEN"])
     print(result)
-    sys.exit(0 if result=="ONE_ATOMIC_REF_CREATED_SECOND_BLOCKED_NO_DRAFT_WRITE" else 1)
+    sys.exit(0 if result=="ONE_ISOLATED_PROBE_REF_CREATED_SECOND_BLOCKED" else 1)
