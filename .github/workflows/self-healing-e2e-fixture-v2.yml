@@ -12,12 +12,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Deliberately failing isolated fixture only
+      - name: Verify real sandbox arithmetic assertion
         run: |
           python3 - <<'PY'
-          from pathlib import Path
-          p = Path("automation-tests/self_healing_e2e_fixture_case2.py")
-          assert p.exists(), "SANDBOX_E2E_FIXTURE_V2_MISSING"
-          assert "return a * b" in p.read_text(), "SANDBOX_E2E_FIXTURE_V2_UNEXPECTED"
-          raise SystemExit("SANDBOX_E2E_FIXTURE_V2_EXPECTED_FAILURE")
+          import sys
+          sys.path.insert(0, "automation-tests")
+          from self_healing_e2e_fixture_case2 import multiply
+          assert multiply(2, 3) == 6, "SANDBOX_E2E_V2_MULTIPLY_ASSERTION_FAILED"
           PY
