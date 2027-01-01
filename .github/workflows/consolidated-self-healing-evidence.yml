@@ -15,6 +15,8 @@ on:
       - '.github/workflows/sandbox-e2e-approved-writer.yml'
       - '.github/workflows/sandbox-e2e-live-draft.yml'
       - 'automation-tests/sandbox_live_e2e_writer.py'
+      - 'automation-tests/v2_failure_preflight.py'
+      - 'automation-tests/test_v2_failure_preflight.py'
       - 'automation-tests/test_sandbox_e2e_draft_writer.py'
       - '.github/workflows/consolidated-self-healing-evidence.yml'
   workflow_dispatch:
@@ -52,3 +54,4 @@ jobs:
           python3 automation-tests/test_new_failure_e2e_gate.py
           python3 automation-tests/test_final_writer_boundary.py
           python3 automation-tests/test_sandbox_e2e_draft_writer.py
+          python3 automation-tests/test_v2_failure_preflight.py
