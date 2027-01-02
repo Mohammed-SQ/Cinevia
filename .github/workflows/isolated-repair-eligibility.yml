@@ -1,0 +1,24 @@
+name: CINEVIA Isolated Repair Eligibility
+
+on:
+  pull_request:
+    branches: [automation-sandbox]
+    paths:
+      - 'automation-tests/isolated_repair_eligibility.py'
+      - '.github/workflows/isolated-repair-eligibility.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  eligibility:
+    if: github.repository == 'Mohammed-SQ/Cinevia'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify approved fixture and fail-closed denials
+        run: python3 automation-tests/isolated_repair_eligibility.py

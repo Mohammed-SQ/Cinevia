@@ -1,0 +1,57 @@
+name: CINEVIA Isolated CI Recovery Integration
+
+on:
+  pull_request:
+    branches: [automation-sandbox]
+    paths:
+      - 'automation-tests/isolated_self_healing_fixture.py'
+      - '.github/workflows/isolated-ci-recovery.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulated-ci-recovery:
+    if: github.repository == 'Mohammed-SQ/Cinevia'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reproduce known failure in temporary workspace
+        id: broken
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          temp_dir="$(mktemp -d)"
+          echo "FIXTURE_DIR=$temp_dir" >> "$GITHUB_ENV"
+          printf 'def add(a, b):\n    return a - b\n' > "$temp_dir/fixture.py"
+          python3 - "$temp_dir/fixture.py" <<'PY'
+          import runpy, sys
+          assert runpy.run_path(sys.argv[1])['add'](2, 3) == 5
+          PY
+      - name: Require genuine failed CI step
+        if: always()
+        env:
+          OUTCOME: ${{ steps.broken.outcome }}
+        run: |
+          test "$OUTCOME" = failure || { echo "Expected fixture failure did not occur"; exit 1; }
+      - name: Repair only allowlisted fixture and re-test
+        if: always() && steps.broken.outcome == 'failure'
+        run: |
+          python3 - <<'PY'
+          import os, runpy
+          from pathlib import Path
+          module = runpy.run_path('automation-tests/isolated_self_healing_fixture.py', run_name='fixture_library')
+          path = Path(os.environ['FIXTURE_DIR']) / 'fixture.py'
+          assert not module['verify'](path), 'Failure not reproducible'
+          assert module['repair'](path), 'Not an allowlisted repair'
+          assert module['verify'](path), 'Repair did not resolve failure'
+          assert not module['repair'](path), 'Repair must be idempotent'
+          print('ISOLATED CI RECOVERY PASSED')
+          PY
+      - name: Run negative and regression tests
+        run: python3 automation-tests/isolated_self_healing_fixture.py

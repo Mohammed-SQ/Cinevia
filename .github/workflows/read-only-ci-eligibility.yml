@@ -1,0 +1,37 @@
+name: CINEVIA Read-Only CI Eligibility
+
+on:
+  pull_request:
+    branches: [automation-sandbox]
+    paths:
+      - 'automation-tests/read_only_ci_eligibility.py'
+      - 'automation-tests/test_read_only_ci_eligibility.py'
+      - '.github/workflows/read-only-ci-eligibility.yml'
+  workflow_dispatch:
+    inputs:
+      target_run_id:
+        description: 'Existing GitHub Actions run ID (read-only)'
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  inspect:
+    if: github.repository == 'Mohammed-SQ/Cinevia'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test fail-closed metadata inspection
+        run: python3 automation-tests/test_read_only_ci_eligibility.py
+      - name: Inspect actual GitHub run metadata (manual only)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_RUN_ID: ${{ inputs.target_run_id }}
+        run: python3 automation-tests/read_only_ci_eligibility.py
