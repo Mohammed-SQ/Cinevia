@@ -10,6 +10,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 
 ROOT = "https://api.github.com/repos/Mohammed-SQ/Cinevia"
 BASE = "automation-sandbox"
@@ -42,6 +43,15 @@ def run(token, run_id, attempt, confirmation, client=api):
         evidence = client("GET", f"/actions/runs/{rid}", token)
         observed = client("GET", f"/actions/runs/{rid}/attempts/1", token)
         jobs = client("GET", f"/actions/runs/{rid}/attempts/1/jobs?per_page=100", token)
+        # A fresh test must be generated after this writer was introduced.
+        # Historical V2 evidence may be inspected but cannot authorize writes.
+        created_at = evidence.get("created_at", "")
+        try:
+            created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        except (TypeError, ValueError, AttributeError):
+            return "BLOCKED_MISSING_RUN_TIMESTAMP"
+        if created <= datetime(2027, 1, 2, 1, 0, tzinfo=timezone.utc):
+            return "BLOCKED_HISTORICAL_RUN"
         if (evidence.get("id") != rid or evidence.get("run_attempt") != 1
             or evidence.get("repository", {}).get("full_name") != "Mohammed-SQ/Cinevia"
             or evidence.get("head_branch") != BASE or evidence.get("head_sha") != SOURCE_SHA
