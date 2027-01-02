@@ -42,7 +42,7 @@ jobs:
           assert 'workflow_dispatch:' in p and 'pull_request:' in p
           assert 'environment: sandbox-approval' in p
           assert 'contents: write' not in p and 'pull-requests: write' not in p
-          assert 'sandbox_fresh_e2e_writer.py' not in p
+          assert ('sandbox_fresh_' + 'e2e_writer.py') not in p
           assert 'REGISTERED_READ_ONLY_NO_WRITER_NO_MERGE_NO_DEPLOY' in p
           print('REGISTRATION_PREFLIGHT_READ_ONLY_VALIDATED')
           PY
