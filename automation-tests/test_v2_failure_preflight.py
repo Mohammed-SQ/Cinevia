@@ -24,3 +24,13 @@ class LiveEvidenceTests(unittest.TestCase):
     return dict(RUN,id=53219882817,run_attempt=1,head_sha="2df47ba6f785f6debec5f88b574b4bf6581115f9")
    return {"content":base64.b64encode(EXPECTED.encode()).decode()}
   self.assertEqual(verify_live_v2("mock",api),"V2_FAILED_ASSERTION_STEP_ATTESTED_READ_ONLY_NO_WRITE")
+
+from target_run_attestation import assess_v2_fixture
+class V2AttestationPolicyTests(unittest.TestCase):
+ def setUp(self):
+  self.run={"id":53219882817,"repository":{"full_name":"Mohammed-SQ/Cinevia"},"path":".github/workflows/self-healing-e2e-fixture-v2.yml","name":"CINEVIA Isolated E2E Fixture V2","head_branch":"automation-sandbox","event":"workflow_dispatch","status":"completed","conclusion":"failure","run_attempt":1,"head_sha":"2df47ba6f785f6debec5f88b574b4bf6581115f9"}
+  self.attempt={"id":53219882817,"run_attempt":1,"status":"completed","conclusion":"failure"}
+ def test_exact_v2_allowed_for_review(self):self.assertEqual(assess_v2_fixture(self.run,self.attempt,53219882817),"ATTESTED_V2_SANDBOX_FAILURE_REVIEW_ONLY_NO_WRITE")
+ def test_different_sha_blocked(self):
+  self.run["head_sha"]="0"*40
+  self.assertEqual(assess_v2_fixture(self.run,self.attempt,53219882817),"BLOCKED_UNTRUSTED_V2_RUN")

@@ -32,6 +32,10 @@ def main(token):
     if result!="EXISTS_MATCHING":
         raise RuntimeError("BLOCKED_MARKER")
     print("CONSOLIDATED_HISTORICAL_EVIDENCE_VERIFIED_READ_ONLY")
+    v2_handoff=handoff(53219882817,1,token,allow_v2=True)
+    print("V2_FAILURE_HANDOFF:",v2_handoff)
+    if v2_handoff!="APPROVED_SANDBOX_HANDOFF_REVIEW_ONLY_NO_WRITE":
+        raise RuntimeError("BLOCKED_V2_HANDOFF")
     v2=verify_live_v2(token)
     print("V2_NEW_FAILURE:",v2)
     if v2!="V2_FAILED_ASSERTION_STEP_ATTESTED_READ_ONLY_NO_WRITE":

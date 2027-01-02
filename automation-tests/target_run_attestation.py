@@ -54,3 +54,21 @@ def assess_sandbox_fixture(run, attempt, run_id):
     # Reuse the strict run/attempt/failure checks without weakening original policy.
     scoped=dict(run,head_branch="automation-controller")
     return assess(scoped,attempt,run_id)
+
+def assess_v2_fixture(run, attempt, run_id):
+    """Attest only the explicitly allowlisted V2 isolated sandbox assertion workflow."""
+    if not isinstance(run,dict) or not isinstance(attempt,dict):
+        return "BLOCKED_MALFORMED_RUN"
+    if (run.get("id")!=run_id
+        or run.get("repository",{}).get("full_name")!="Mohammed-SQ/Cinevia"
+        or run.get("path")!=".github/workflows/self-healing-e2e-fixture-v2.yml"
+        or run.get("name")!="CINEVIA Isolated E2E Fixture V2"
+        or run.get("head_branch")!="automation-sandbox"
+        or run.get("event")!="workflow_dispatch"
+        or run.get("status")!="completed" or run.get("conclusion")!="failure"
+        or run.get("run_attempt")!=1
+        or run.get("head_sha")!="2df47ba6f785f6debec5f88b574b4bf6581115f9"):
+        return "BLOCKED_UNTRUSTED_V2_RUN"
+    if attempt.get("id")!=run_id or attempt.get("run_attempt")!=1 or attempt.get("status")!="completed" or attempt.get("conclusion")!="failure":
+        return "BLOCKED_ATTEMPT_MISMATCH"
+    return "ATTESTED_V2_SANDBOX_FAILURE_REVIEW_ONLY_NO_WRITE"
