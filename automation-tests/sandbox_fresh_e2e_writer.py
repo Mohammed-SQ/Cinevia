@@ -106,6 +106,13 @@ def run(token, run_id, attempt, confirmation, client=api):
             "sha": f["sha"], "branch": head})
         if not changed.get("commit", {}).get("sha"):
             return "BLOCKED_PATCH_UNCERTAIN_MANUAL_REVIEW"
+        # Verify the resulting repair branch has exactly the expected patch.
+        comparison = client("GET", "/compare/" + BASE + "..." + head, token)
+        files = comparison.get("files")
+        if (not isinstance(files, list) or len(files) != 1
+            or files[0].get("filename") != FIXTURE
+            or files[0].get("status") != "modified"):
+            return "BLOCKED_POSTWRITE_SCOPE_MANUAL_REVIEW"
         pr = client("POST", "/pulls", token, {
             "title": "[Sandbox only] Self-Healing fresh E2E repair " + str(rid),
             "head": head, "base": BASE, "draft": True,
