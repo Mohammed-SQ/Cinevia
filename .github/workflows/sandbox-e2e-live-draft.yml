@@ -1,4 +1,4 @@
-name: CINEVIA Sandbox E2E Live Draft
+name: CINEVIA Sandbox E2E Approved Read-Only Preflight
 on:
   workflow_dispatch:
     inputs:
@@ -28,9 +28,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Run verified sandbox-only E2E writer
+      - name: Verify existing sandbox Draft safely (no writes)
         env:
-          GH_TOKEN: ${{ secrets.AUTOMATION_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ inputs.failed_run_id }}
           RUN_ATTEMPT: ${{ inputs.failed_attempt }}
           E2E_APPROVAL: AUTHORIZE_SANDBOX_DRAFT_ONLY
