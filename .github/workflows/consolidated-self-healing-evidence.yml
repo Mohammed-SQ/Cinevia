@@ -39,6 +39,7 @@ jobs:
           python3 automation-tests/consolidated_self_healing_evidence.py
           python3 automation-tests/final_sandbox_orchestrator.py
           python3 automation-tests/verify_second_sandbox_draft.py
+          python3 automation-tests/v2_failure_preflight.py
       - name: All relevant local negative and concurrency tests
         run: |
           python3 automation-tests/test_approved_sandbox_handoff.py
