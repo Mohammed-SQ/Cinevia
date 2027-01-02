@@ -1,5 +1,11 @@
 name: CINEVIA Sandbox E2E Approved Draft Writer
 on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - '.github/workflows/sandbox-e2e-live-draft.yml'
+      - 'automation-tests/sandbox_fresh_e2e_writer.py'
+      - 'automation-tests/test_sandbox_writer_batch.py'
   workflow_dispatch:
     inputs:
       failed_run_id:
@@ -22,6 +28,18 @@ concurrency:
   group: cinevia-sandbox-writer
   cancel-in-progress: false
 jobs:
+  writer-batch-validation:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run all sandbox writer negative and race contracts
+        run: python3 automation-tests/test_sandbox_writer_batch.py
   approved-sandbox-draft:
     permissions:
       contents: write
