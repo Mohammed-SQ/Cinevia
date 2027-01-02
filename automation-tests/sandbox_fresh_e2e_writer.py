@@ -53,7 +53,7 @@ def run(token, run_id, attempt, confirmation, client=api):
             return "BLOCKED_HISTORICAL_RUN"
         source_sha = evidence.get("head_sha")
         if not isinstance(source_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", source_sha):
-            return "BLOCKED_INVALID_source_sha"
+            return "BLOCKED_INVALID_SOURCE_SHA"
         if (evidence.get("id") != rid or evidence.get("run_attempt") != 1
             or evidence.get("repository", {}).get("full_name") != "Mohammed-SQ/Cinevia"
             or evidence.get("head_branch") != BASE
