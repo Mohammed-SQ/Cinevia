@@ -16,6 +16,7 @@ on:
       - '.github/workflows/sandbox-e2e-live-draft.yml'
       - 'automation-tests/sandbox_live_e2e_writer.py'
       - 'automation-tests/v2_failure_preflight.py'
+      - 'automation-tests/test_consolidated_self_healing_evidence.py'
       - 'automation-tests/test_v2_failure_preflight.py'
       - 'automation-tests/test_sandbox_e2e_draft_writer.py'
       - '.github/workflows/consolidated-self-healing-evidence.yml'
@@ -56,3 +57,4 @@ jobs:
           python3 automation-tests/test_final_writer_boundary.py
           python3 automation-tests/test_sandbox_e2e_draft_writer.py
           python3 automation-tests/test_v2_failure_preflight.py
+          python3 automation-tests/test_consolidated_self_healing_evidence.py

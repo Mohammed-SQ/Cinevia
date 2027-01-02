@@ -6,6 +6,7 @@ sys.path.insert(0,"automation-tests")
 from approved_sandbox_handoff import inspect as handoff
 from sandbox_atomic_live_probe import probe_ref,existing_ref,request
 from existing_draft_live import inspect as draft
+from v2_failure_preflight import verify_live_v2
 
 RUN=49921217848
 ATTEMPT=1
@@ -31,6 +32,10 @@ def main(token):
     if result!="EXISTS_MATCHING":
         raise RuntimeError("BLOCKED_MARKER")
     print("CONSOLIDATED_HISTORICAL_EVIDENCE_VERIFIED_READ_ONLY")
+    v2=verify_live_v2(token)
+    print("V2_NEW_FAILURE:",v2)
+    if v2!="V2_FAILED_ASSERTION_STEP_ATTESTED_READ_ONLY_LOG_NOT_VERIFIED":
+        raise RuntimeError("BLOCKED_V2_EVIDENCE")
     print("NOT_A_FRESH_END_TO_END_AUTOMATIC_REPAIR_EXECUTION")
 if __name__=="__main__":
     main(os.environ.get("GH_TOKEN",""))
