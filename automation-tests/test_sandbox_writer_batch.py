@@ -13,6 +13,7 @@ import sandbox_fresh_e2e_writer as w
 
 SHA = "a" * 40
 RID = 900123
+FIXED_NOW = datetime(2027, 1, 2, 2, 10, tzinfo=timezone.utc)
 BROKEN = base64.b64encode(w.BROKEN.encode()).decode()
 class FakeAPI:
     def __init__(self, overrides=None):
@@ -29,7 +30,7 @@ class FakeAPI:
             return {"id":RID,"run_attempt":1,"repository":{"full_name":"Mohammed-SQ/Cinevia"},
               "head_branch":w.BASE,"head_sha":SHA,"path":w.WORKFLOW,
               "event":"workflow_dispatch","status":"completed","conclusion":"failure",
-              "created_at":datetime.now(timezone.utc).isoformat()"}
+              "created_at":"2027-01-02T02:00:00Z""}
         if path==f"/actions/runs/{RID}/attempts/1":
             return {"id":RID,"run_attempt":1,"status":"completed","conclusion":"failure"}
         if path==f"/actions/runs/{RID}/attempts/1/jobs?per_page=100":
@@ -53,7 +54,7 @@ class WriterContracts(unittest.TestCase):
         api=FakeAPI(overrides)
         with patch.dict(os.environ,{"GITHUB_REPOSITORY":"Mohammed-SQ/Cinevia",
           "GITHUB_REF":"refs/heads/automation-controller","GITHUB_ACTOR":"Mohammed-SQ"}):
-            result=w.run("test-token",str(RID),"1","AUTHORIZE_SANDBOX_DRAFT_ONLY",client=api)
+            result=w.run("test-token",str(RID),"1","AUTHORIZE_SANDBOX_DRAFT_ONLY",client=api,clock=lambda: FIXED_NOW)
         return result,api
     def test_01_success_draft_only(self):
         result,api=self.run_case()
@@ -106,7 +107,7 @@ class WriterContracts(unittest.TestCase):
         api=FakeAPI()
         with patch.dict(os.environ,{"GITHUB_REPOSITORY":"Mohammed-SQ/Cinevia",
           "GITHUB_REF":"refs/heads/automation-controller","GITHUB_ACTOR":"unknown"}):
-            result=w.run("test-token",str(RID),"1","AUTHORIZE_SANDBOX_DRAFT_ONLY",client=api)
+            result=w.run("test-token",str(RID),"1","AUTHORIZE_SANDBOX_DRAFT_ONLY",client=api,clock=lambda: FIXED_NOW)
         self.assertEqual(result,"BLOCKED_CONTEXT_OR_APPROVAL")
         self.assertFalse(api.calls)
 if __name__=="__main__":unittest.main(verbosity=2)

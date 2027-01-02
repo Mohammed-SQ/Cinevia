@@ -29,7 +29,7 @@ def api(method, path, token, payload=None):
     with urllib.request.urlopen(req, timeout=20) as response:
         return json.load(response)
 
-def run(token, run_id, attempt, confirmation, client=api):
+def run(token, run_id, attempt, confirmation, client=api, clock=None):
     if (os.getenv("GITHUB_REPOSITORY") != "Mohammed-SQ/Cinevia"
         or os.getenv("GITHUB_REF") != "refs/heads/automation-controller"
         or os.getenv("GITHUB_ACTOR") != "Mohammed-SQ"
@@ -51,7 +51,7 @@ def run(token, run_id, attempt, confirmation, client=api):
             created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
         except (TypeError, ValueError, AttributeError):
             return "BLOCKED_MISSING_RUN_TIMESTAMP"
-        now = datetime.now(timezone.utc)
+        now = clock() if clock is not None else datetime.now(timezone.utc)
         if created.tzinfo is None or not (now - timedelta(minutes=30) <= created <= now):
             return "BLOCKED_HISTORICAL_RUN"
         source_sha = evidence.get("head_sha")
