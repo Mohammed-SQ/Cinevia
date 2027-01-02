@@ -13,7 +13,7 @@ ATTEMPT=1
 def main(token):
     if not token:
         raise RuntimeError("BLOCKED_MISSING_TOKEN")
-    # V2: Verify the exact isolated arithmetic failure separately from legacy controller evidence.
+    # V2: Verify exact isolated arithmetic failure using dedicated review-only policy.
     v2_handoff=handoff(53219882817,1,token,allow_v2=True)
     print("V2_FAILURE_HANDOFF:",v2_handoff)
     if v2_handoff!="APPROVED_SANDBOX_HANDOFF_REVIEW_ONLY_NO_WRITE":

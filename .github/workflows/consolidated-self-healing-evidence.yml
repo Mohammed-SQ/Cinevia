@@ -45,6 +45,7 @@ jobs:
         run: |
           python3 automation-tests/test_approved_sandbox_handoff.py
           python3 automation-tests/test_approved_reservation_decision.py
+          python3 automation-tests/test_approved_sandbox_handoff.py
           python3 automation-tests/test_approved_reservation_remote.py
           python3 automation-tests/test_atomic_reservation_concurrency.py
           python3 automation-tests/test_sandbox_atomic_live_probe.py
