@@ -1,5 +1,9 @@
 name: CINEVIA Sandbox E2E Registration Preflight
 on:
+  pull_request:
+    branches: [automation-controller]
+    paths:
+      - '.github/workflows/sandbox-e2e-registration-preflight.yml'
   workflow_dispatch:
     inputs:
       failed_run_id:
@@ -22,6 +26,26 @@ concurrency:
   group: cinevia-sandbox-writer
   cancel-in-progress: false
 jobs:
+  registration-validation:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify registration preflight remains read-only
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('.github/workflows/sandbox-e2e-registration-preflight.yml').read_text()
+          assert 'workflow_dispatch:' in p and 'pull_request:' in p
+          assert 'environment: sandbox-approval' in p
+          assert 'contents: write' not in p and 'pull-requests: write' not in p
+          assert 'sandbox_fresh_e2e_writer.py' not in p
+          assert 'REGISTERED_READ_ONLY_NO_WRITER_NO_MERGE_NO_DEPLOY' in p
+          print('REGISTRATION_PREFLIGHT_READ_ONLY_VALIDATED')
+          PY
   approved-sandbox-draft:
     permissions:
       contents: read
