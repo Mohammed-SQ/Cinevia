@@ -24,6 +24,8 @@ on:
       - 'automation-tests/test_v2_reservation_readiness.py'
       - 'automation-tests/final_e2e_batch_gate.py'
       - 'automation-tests/test_final_e2e_batch_gate.py'
+      - 'automation-tests/fresh_e2e_transaction.py'
+      - 'automation-tests/test_fresh_e2e_transaction.py'
       - 'automation-tests/test_sandbox_e2e_draft_writer.py'
       - '.github/workflows/consolidated-self-healing-evidence.yml'
   workflow_dispatch:
@@ -69,4 +71,5 @@ jobs:
           python3 automation-tests/test_v2_write_boundary.py
           python3 automation-tests/test_v2_reservation_readiness.py
           python3 automation-tests/test_final_e2e_batch_gate.py
+          python3 automation-tests/test_fresh_e2e_transaction.py
           python3 automation-tests/test_consolidated_self_healing_evidence.py
