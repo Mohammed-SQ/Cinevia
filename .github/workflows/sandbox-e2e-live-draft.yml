@@ -15,14 +15,18 @@ on:
         required: true
         type: string
 permissions:
-  contents: write
+  contents: read
   actions: read
-  pull-requests: write
+  pull-requests: read
 concurrency:
   group: cinevia-sandbox-writer
   cancel-in-progress: false
 jobs:
   approved-sandbox-draft:
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: write
     if: github.repository == 'Mohammed-SQ/Cinevia' && github.ref == 'refs/heads/automation-controller' && github.actor == 'Mohammed-SQ' && inputs.confirmation == 'AUTHORIZE_SANDBOX_DRAFT_ONLY'
     environment: sandbox-approval
     runs-on: ubuntu-latest
