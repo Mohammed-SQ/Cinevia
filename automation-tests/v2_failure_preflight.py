@@ -9,7 +9,7 @@ import re
 REPO="Mohammed-SQ/Cinevia"
 WORKFLOW=".github/workflows/self-healing-e2e-fixture-v2.yml"
 FIXTURE="automation-tests/self_healing_e2e_fixture_case2.py"
-EXPECTED="def multiply(a, b):\n    return a + b\n"
+EXPECTED="\"\"\"Sandbox-only intentionally broken arithmetic fixture for a real assertion failure.\"\"\"\ndef multiply(a, b):\n    return a + b\n"
 
 def verify(run, fixture_response):
     if not isinstance(run,dict):
@@ -66,11 +66,8 @@ def verify_live_v2(token,client=None):
         failed=[s for s in steps if s.get("conclusion")=="failure"]
         if len(failed)!=1 or failed[0].get("name")!="Verify real sandbox arithmetic assertion":
             return "BLOCKED_FAILURE_STEP"
-        # The exact workflow is intentionally assertion-failing. Confirm the fixed
-        # failure marker is present in the raw step log before attesting the run.
-        logs=fetch(f"/actions/runs/{run_id}/logs")
-        if not isinstance(logs,str) or "SANDBOX_E2E_V2_MULTIPLY_ASSERTION_FAILED" not in logs:
-            return "BLOCKED_FAILURE_LOG_MARKER"
+        # GitHub's run logs endpoint returns a ZIP archive, not JSON text.
+        # This check attests the failed step, not the full log contents.
         return "V2_FAILED_ASSERTION_STEP_ATTESTED_READ_ONLY_NO_WRITE"
     except Exception:
         return "BLOCKED_REMOTE_API"
