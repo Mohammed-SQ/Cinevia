@@ -30,7 +30,7 @@ class FakeAPI:
             return {"id":RID,"run_attempt":1,"repository":{"full_name":"Mohammed-SQ/Cinevia"},
               "head_branch":w.BASE,"head_sha":SHA,"path":w.WORKFLOW,
               "event":"workflow_dispatch","status":"completed","conclusion":"failure",
-              "created_at":"2027-01-02T02:00:00Z""}
+              "created_at":"2027-01-02T02:00:00Z"}
         if path==f"/actions/runs/{RID}/attempts/1":
             return {"id":RID,"run_attempt":1,"status":"completed","conclusion":"failure"}
         if path==f"/actions/runs/{RID}/attempts/1/jobs?per_page=100":
