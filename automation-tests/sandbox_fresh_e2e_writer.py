@@ -1,0 +1,105 @@
+"""Approved sandbox-only fresh failure -> reservation -> repair Draft transaction.
+
+This script is only invoked after GitHub environment approval. No production
+branch mutation, automatic merge, or deployment. Ambiguous writes fail closed.
+"""
+import base64
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+
+ROOT = "https://api.github.com/repos/Mohammed-SQ/Cinevia"
+BASE = "automation-sandbox"
+FIXTURE = "automation-tests/self_healing_e2e_fixture_case2.py"
+BROKEN = '"""Sandbox-only intentionally broken arithmetic fixture for a real assertion failure."""\ndef multiply(a, b):\n    return a + b\n'
+FIXED = '"""Sandbox-only intentionally broken arithmetic fixture for a real assertion failure."""\ndef multiply(a, b):\n    return a * b\n'
+WORKFLOW = ".github/workflows/self-healing-e2e-fixture-v2.yml"
+SOURCE_SHA = "2df47ba6f785f6debec5f88b574b4bf6581115f9"
+
+def api(method, path, token, payload=None):
+    req = urllib.request.Request(ROOT + path, method=method,
+        data=json.dumps(payload).encode() if payload is not None else None,
+        headers={"Authorization": "Bearer " + token,
+                 "Accept": "application/vnd.github+json",
+                 "Content-Type": "application/json",
+                 "X-GitHub-Api-Version": "2022-11-28"})
+    with urllib.request.urlopen(req, timeout=20) as response:
+        return json.load(response)
+
+def run(token, run_id, attempt, confirmation, client=api):
+    if (os.getenv("GITHUB_REPOSITORY") != "Mohammed-SQ/Cinevia"
+        or os.getenv("GITHUB_REF") != "refs/heads/automation-controller"
+        or os.getenv("GITHUB_ACTOR") != "Mohammed-SQ"
+        or confirmation != "AUTHORIZE_SANDBOX_DRAFT_ONLY"):
+        return "BLOCKED_CONTEXT_OR_APPROVAL"
+    if not token or not re.fullmatch(r"[1-9][0-9]*", str(run_id)) or str(attempt) != "1":
+        return "BLOCKED_INPUT"
+    rid = int(run_id)
+    try:
+        evidence = client("GET", f"/actions/runs/{rid}", token)
+        observed = client("GET", f"/actions/runs/{rid}/attempts/1", token)
+        jobs = client("GET", f"/actions/runs/{rid}/attempts/1/jobs?per_page=100", token)
+        if (evidence.get("id") != rid or evidence.get("run_attempt") != 1
+            or evidence.get("repository", {}).get("full_name") != "Mohammed-SQ/Cinevia"
+            or evidence.get("head_branch") != BASE or evidence.get("head_sha") != SOURCE_SHA
+            or evidence.get("path") != WORKFLOW
+            or evidence.get("event") != "workflow_dispatch"
+            or evidence.get("status") != "completed" or evidence.get("conclusion") != "failure"
+            or observed.get("run_attempt") != 1 or observed.get("conclusion") != "failure"):
+            return "BLOCKED_ATTESTATION"
+        items = jobs.get("jobs", [])
+        if jobs.get("total_count") != 1 or len(items) != 1:
+            return "BLOCKED_JOBS"
+        failed = [s.get("name") for s in items[0].get("steps", [])
+                  if s.get("conclusion") == "failure"]
+        if items[0].get("name") != "isolated-failure" or failed != ["Verify real sandbox arithmetic assertion"]:
+            return "BLOCKED_FAILURE_SCOPE"
+        base = client("GET", "/branches/" + BASE, token)
+        if base.get("commit", {}).get("sha") != SOURCE_SHA:
+            return "BLOCKED_BASE_MOVED"
+        f = client("GET", "/contents/" + FIXTURE + "?ref=" + SOURCE_SHA, token)
+        if base64.b64decode(f["content"]).decode() != BROKEN:
+            return "BLOCKED_FIXTURE"
+        head = f"automation/self-healing-live-{rid}-1"
+        existing = client("GET", "/pulls?state=open&per_page=100", token)
+        if not isinstance(existing, list) or len(existing) >= 100:
+            return "BLOCKED_PR_LOOKUP"
+        if any(p.get("head", {}).get("ref") == head for p in existing):
+            return "BLOCKED_EXISTING_DRAFT_REVIEW"
+        # Atomic single-use reservation: only the first successful create-ref may continue.
+        marker = f"refs/heads/automation-approval-used/{rid}-1"
+        reserved = client("POST", "/git/refs", token, {"ref": marker, "sha": SOURCE_SHA})
+        if reserved.get("ref") != marker:
+            return "BLOCKED_UNVERIFIED_RESERVATION"
+        # After reservation, never retry automatically on any ambiguous result.
+        created = client("POST", "/git/refs", token,
+                         {"ref": "refs/heads/" + head, "sha": SOURCE_SHA})
+        if created.get("ref") != "refs/heads/" + head:
+            return "BLOCKED_BRANCH_UNCERTAIN_MANUAL_REVIEW"
+        changed = client("PUT", "/contents/" + FIXTURE, token, {
+            "message": "fix: correct isolated sandbox multiplication fixture",
+            "content": base64.b64encode(FIXED.encode()).decode(),
+            "sha": f["sha"], "branch": head})
+        if not changed.get("commit", {}).get("sha"):
+            return "BLOCKED_PATCH_UNCERTAIN_MANUAL_REVIEW"
+        pr = client("POST", "/pulls", token, {
+            "title": "[Sandbox only] Self-Healing fresh E2E repair " + str(rid),
+            "head": head, "base": BASE, "draft": True,
+            "body": "Human-approved isolated E2E proof only. No merge or deployment. Run: " + str(rid)})
+        if (pr.get("draft") is True and pr.get("base", {}).get("ref") == BASE
+            and pr.get("head", {}).get("ref") == head):
+            return "NEW_SANDBOX_DRAFT_CREATED_NO_MERGE_NO_DEPLOY"
+        return "BLOCKED_DRAFT_UNCERTAIN_MANUAL_REVIEW"
+    except urllib.error.HTTPError as exc:
+        return "BLOCKED_API_" + str(exc.code) + "_MANUAL_REVIEW"
+    except Exception:
+        return "BLOCKED_REMOTE_UNCERTAIN_MANUAL_REVIEW"
+
+if __name__ == "__main__":
+    result = run(os.getenv("GH_TOKEN", ""), os.getenv("RUN_ID", ""),
+                 os.getenv("RUN_ATTEMPT", ""), os.getenv("E2E_APPROVAL", ""))
+    print(result)
+    sys.exit(0 if result == "NEW_SANDBOX_DRAFT_CREATED_NO_MERGE_NO_DEPLOY" else 1)
