@@ -50,7 +50,8 @@ def verify_live_v2(token,client=None):
         run=fetch(f"/actions/runs/{run_id}")
         if run.get("id")!=run_id or run.get("run_attempt")!=1 or run.get("head_sha")!=sha:
             return "BLOCKED_WRONG_RUN"
-        if run.get("repository",{}).get("full_name")!=REPO:return "BLOCKED_WRONG_REPO"\n        fixture=fetch("/contents/"+FIXTURE+"?ref="+sha)
+        if run.get("repository",{}).get("full_name")!=REPO:return "BLOCKED_WRONG_REPO"
+        fixture=fetch("/contents/"+FIXTURE+"?ref="+sha)
         verdict=verify(run,fixture)
         if verdict!="FIXTURE_PRESENT_BUT_FAILURE_REASON_STILL_REQUIRES_LOG_VERIFICATION":
             return verdict
