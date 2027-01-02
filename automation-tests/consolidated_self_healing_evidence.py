@@ -34,7 +34,7 @@ def main(token):
     print("CONSOLIDATED_HISTORICAL_EVIDENCE_VERIFIED_READ_ONLY")
     v2=verify_live_v2(token)
     print("V2_NEW_FAILURE:",v2)
-    if v2!="V2_FAILED_ASSERTION_STEP_ATTESTED_READ_ONLY_LOG_NOT_VERIFIED":
+    if v2!="V2_FAILED_ASSERTION_STEP_ATTESTED_READ_ONLY_NO_WRITE":
         raise RuntimeError("BLOCKED_V2_EVIDENCE")
     print("NOT_A_FRESH_END_TO_END_AUTOMATIC_REPAIR_EXECUTION")
 if __name__=="__main__":

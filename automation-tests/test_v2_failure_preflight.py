@@ -23,4 +23,4 @@ class LiveEvidenceTests(unittest.TestCase):
    if path.startswith("/actions/runs/"):
     return dict(RUN,id=53219882817,run_attempt=1,head_sha="2df47ba6f785f6debec5f88b574b4bf6581115f9")
    return {"content":base64.b64encode(EXPECTED.encode()).decode()}
-  self.assertEqual(verify_live_v2("mock",api),"V2_FAILED_ASSERTION_STEP_ATTESTED_READ_ONLY_LOG_NOT_VERIFIED")
+  self.assertEqual(verify_live_v2("mock",api),"V2_FAILED_ASSERTION_STEP_ATTESTED_READ_ONLY_NO_WRITE")

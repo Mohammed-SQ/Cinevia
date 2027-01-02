@@ -50,7 +50,7 @@ def verify_live_v2(token,client=None):
         run=fetch(f"/actions/runs/{run_id}")
         if run.get("id")!=run_id or run.get("run_attempt")!=1 or run.get("head_sha")!=sha:
             return "BLOCKED_WRONG_RUN"
-        fixture=fetch("/contents/"+FIXTURE+"?ref="+sha)
+        if run.get("repository",{}).get("full_name")!=REPO:return "BLOCKED_WRONG_REPO"\n        fixture=fetch("/contents/"+FIXTURE+"?ref="+sha)
         verdict=verify(run,fixture)
         if verdict!="FIXTURE_PRESENT_BUT_FAILURE_REASON_STILL_REQUIRES_LOG_VERIFICATION":
             return verdict
@@ -65,11 +65,11 @@ def verify_live_v2(token,client=None):
         failed=[s for s in steps if s.get("conclusion")=="failure"]
         if len(failed)!=1 or failed[0].get("name")!="Verify real sandbox arithmetic assertion":
             return "BLOCKED_FAILURE_STEP"
-        return "V2_FAILED_ASSERTION_STEP_ATTESTED_READ_ONLY_LOG_NOT_VERIFIED"
+        return "V2_FAILED_ASSERTION_STEP_ATTESTED_READ_ONLY_NO_WRITE"
     except Exception:
         return "BLOCKED_REMOTE_API"
 if __name__=="__main__":
     import os,sys
     result=verify_live_v2(os.environ.get("GH_TOKEN",""))
     print("V2_LIVE:",result)
-    sys.exit(0 if result=="V2_FAILED_ASSERTION_STEP_ATTESTED_READ_ONLY_LOG_NOT_VERIFIED" else 1)
+    sys.exit(0 if result=="V2_FAILED_ASSERTION_STEP_ATTESTED_READ_ONLY_NO_WRITE" else 1)
