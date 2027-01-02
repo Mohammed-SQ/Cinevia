@@ -10,7 +10,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 ROOT = "https://api.github.com/repos/Mohammed-SQ/Cinevia"
 BASE = "automation-sandbox"
@@ -51,7 +51,8 @@ def run(token, run_id, attempt, confirmation, client=api):
             created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
         except (TypeError, ValueError, AttributeError):
             return "BLOCKED_MISSING_RUN_TIMESTAMP"
-        if created <= datetime(2027, 1, 2, 1, 0, tzinfo=timezone.utc):
+        now = datetime.now(timezone.utc)
+        if created.tzinfo is None or not (now - timedelta(minutes=30) <= created <= now):
             return "BLOCKED_HISTORICAL_RUN"
         source_sha = evidence.get("head_sha")
         if not isinstance(source_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", source_sha):

@@ -41,11 +41,13 @@ jobs:
       - name: Run all sandbox writer negative and race contracts
         run: python3 automation-tests/test_sandbox_writer_batch.py
   approved-sandbox-draft:
+    # Fail-closed: repository GITHUB_TOKEN write permissions are NOT branch-scoped.
+    # A separate security-approved authorization design is required before activation.
     permissions:
-      contents: write
+      contents: read
       actions: read
-      pull-requests: write
-    if: github.repository == 'Mohammed-SQ/Cinevia' && github.ref == 'refs/heads/automation-controller' && github.actor == 'Mohammed-SQ' && inputs.confirmation == 'AUTHORIZE_SANDBOX_DRAFT_ONLY'
+      pull-requests: read
+    if: ${{ false }}
     environment: sandbox-approval
     runs-on: ubuntu-latest
     timeout-minutes: 8

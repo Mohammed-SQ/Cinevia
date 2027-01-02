@@ -7,6 +7,7 @@ import sys
 import unittest
 from unittest.mock import patch
 from pathlib import Path
+from datetime import datetime, timezone
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sandbox_fresh_e2e_writer as w
 
@@ -28,7 +29,7 @@ class FakeAPI:
             return {"id":RID,"run_attempt":1,"repository":{"full_name":"Mohammed-SQ/Cinevia"},
               "head_branch":w.BASE,"head_sha":SHA,"path":w.WORKFLOW,
               "event":"workflow_dispatch","status":"completed","conclusion":"failure",
-              "created_at":"2027-01-02T02:00:00Z"}
+              "created_at":datetime.now(timezone.utc).isoformat()"}
         if path==f"/actions/runs/{RID}/attempts/1":
             return {"id":RID,"run_attempt":1,"status":"completed","conclusion":"failure"}
         if path==f"/actions/runs/{RID}/attempts/1/jobs?per_page=100":
@@ -94,7 +95,14 @@ class WriterContracts(unittest.TestCase):
         result,api=self.run_case({("POST","/pulls"):{"draft":False}})
         self.assertEqual(result,"BLOCKED_DRAFT_UNCERTAIN_MANUAL_REVIEW")
         self.assertEqual([p for m,p in api.writes()].count("/pulls"),1)
-    def test_09_wrong_actor_blocks_before_network(self):
+    def test_09_future_timestamp_blocks_before_write(self):
+        key=("GET",f"/actions/runs/{RID}")
+        value=FakeAPI()("GET",key[1],"t")
+        value["created_at"]="2099-01-01T00:00:00Z"
+        result,api=self.run_case({key:value})
+        self.assertEqual(result,"BLOCKED_HISTORICAL_RUN")
+        self.assertFalse(api.writes())
+    def test_10_wrong_actor_blocks_before_network(self):
         api=FakeAPI()
         with patch.dict(os.environ,{"GITHUB_REPOSITORY":"Mohammed-SQ/Cinevia",
           "GITHUB_REF":"refs/heads/automation-controller","GITHUB_ACTOR":"unknown"}):
