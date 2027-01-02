@@ -18,7 +18,6 @@ FIXTURE = "automation-tests/self_healing_e2e_fixture_case2.py"
 BROKEN = '"""Sandbox-only intentionally broken arithmetic fixture for a real assertion failure."""\ndef multiply(a, b):\n    return a + b\n'
 FIXED = '"""Sandbox-only intentionally broken arithmetic fixture for a real assertion failure."""\ndef multiply(a, b):\n    return a * b\n'
 WORKFLOW = ".github/workflows/self-healing-e2e-fixture-v2.yml"
-SOURCE_SHA = "2df47ba6f785f6debec5f88b574b4bf6581115f9"
 
 def api(method, path, token, payload=None):
     req = urllib.request.Request(ROOT + path, method=method,
@@ -52,9 +51,12 @@ def run(token, run_id, attempt, confirmation, client=api):
             return "BLOCKED_MISSING_RUN_TIMESTAMP"
         if created <= datetime(2027, 1, 2, 1, 0, tzinfo=timezone.utc):
             return "BLOCKED_HISTORICAL_RUN"
+        source_sha = evidence.get("head_sha")
+        if not isinstance(source_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", source_sha):
+            return "BLOCKED_INVALID_source_sha"
         if (evidence.get("id") != rid or evidence.get("run_attempt") != 1
             or evidence.get("repository", {}).get("full_name") != "Mohammed-SQ/Cinevia"
-            or evidence.get("head_branch") != BASE or evidence.get("head_sha") != SOURCE_SHA
+            or evidence.get("head_branch") != BASE
             or evidence.get("path") != WORKFLOW
             or evidence.get("event") != "workflow_dispatch"
             or evidence.get("status") != "completed" or evidence.get("conclusion") != "failure"
@@ -68,9 +70,9 @@ def run(token, run_id, attempt, confirmation, client=api):
         if items[0].get("name") != "isolated-failure" or failed != ["Verify real sandbox arithmetic assertion"]:
             return "BLOCKED_FAILURE_SCOPE"
         base = client("GET", "/branches/" + BASE, token)
-        if base.get("commit", {}).get("sha") != SOURCE_SHA:
+        if base.get("commit", {}).get("sha") != source_sha:
             return "BLOCKED_BASE_MOVED"
-        f = client("GET", "/contents/" + FIXTURE + "?ref=" + SOURCE_SHA, token)
+        f = client("GET", "/contents/" + FIXTURE + "?ref=" + source_sha, token)
         if base64.b64decode(f["content"]).decode() != BROKEN:
             return "BLOCKED_FIXTURE"
         head = f"automation/self-healing-live-{rid}-1"
@@ -81,12 +83,12 @@ def run(token, run_id, attempt, confirmation, client=api):
             return "BLOCKED_EXISTING_DRAFT_REVIEW"
         # Atomic single-use reservation: only the first successful create-ref may continue.
         marker = f"refs/heads/automation-approval-used/{rid}-1"
-        reserved = client("POST", "/git/refs", token, {"ref": marker, "sha": SOURCE_SHA})
+        reserved = client("POST", "/git/refs", token, {"ref": marker, "sha": source_sha})
         if reserved.get("ref") != marker:
             return "BLOCKED_UNVERIFIED_RESERVATION"
         # After reservation, never retry automatically on any ambiguous result.
         created = client("POST", "/git/refs", token,
-                         {"ref": "refs/heads/" + head, "sha": SOURCE_SHA})
+                         {"ref": "refs/heads/" + head, "sha": source_sha})
         if created.get("ref") != "refs/heads/" + head:
             return "BLOCKED_BRANCH_UNCERTAIN_MANUAL_REVIEW"
         changed = client("PUT", "/contents/" + FIXTURE, token, {
