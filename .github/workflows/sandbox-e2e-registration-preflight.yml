@@ -1,0 +1,46 @@
+name: CINEVIA Sandbox E2E Registration Preflight
+on:
+  workflow_dispatch:
+    inputs:
+      failed_run_id:
+        description: 'Fresh isolated V2 failed run ID'
+        required: true
+        type: string
+      failed_attempt:
+        description: 'Failed attempt (must be 1)'
+        required: true
+        type: string
+      confirmation:
+        description: 'Type AUTHORIZE_SANDBOX_DRAFT_ONLY'
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: cinevia-sandbox-writer
+  cancel-in-progress: false
+jobs:
+  approved-sandbox-draft:
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    if: github.repository == 'Mohammed-SQ/Cinevia' && github.ref == 'refs/heads/automation-controller' && github.actor == 'Mohammed-SQ' && inputs.confirmation == 'AUTHORIZE_SANDBOX_DRAFT_ONLY'
+    environment: sandbox-approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read-only registration preflight
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.failed_run_id }}
+          RUN_ATTEMPT: ${{ inputs.failed_attempt }}
+          E2E_APPROVAL: AUTHORIZE_SANDBOX_DRAFT_ONLY
+        run: |
+          echo 'REGISTERED_READ_ONLY_NO_WRITER_NO_MERGE_NO_DEPLOY'
+          test "$E2E_APPROVAL" = 'AUTHORIZE_SANDBOX_DRAFT_ONLY'
