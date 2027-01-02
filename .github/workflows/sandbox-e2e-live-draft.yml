@@ -18,15 +18,15 @@ permissions:
   contents: write
   actions: read
   pull-requests: write
+concurrency:
+  group: cinevia-sandbox-writer
+  cancel-in-progress: false
 jobs:
   approved-sandbox-draft:
     if: github.repository == 'Mohammed-SQ/Cinevia' && github.ref == 'refs/heads/automation-controller' && github.actor == 'Mohammed-SQ' && inputs.confirmation == 'AUTHORIZE_SANDBOX_DRAFT_ONLY'
     environment: sandbox-approval
     runs-on: ubuntu-latest
     timeout-minutes: 8
-    concurrency:
-      group: cinevia-sandbox-writer
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:

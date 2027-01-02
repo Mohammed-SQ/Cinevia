@@ -35,6 +35,8 @@ def run(token, run_id, attempt, confirmation, client=api):
         or os.getenv("GITHUB_ACTOR") != "Mohammed-SQ"
         or confirmation != "AUTHORIZE_SANDBOX_DRAFT_ONLY"):
         return "BLOCKED_CONTEXT_OR_APPROVAL"
+    if client is api and os.getenv("GITHUB_ACTIONS") != "true":
+        return "BLOCKED_NON_ACTIONS_CONTEXT"
     if not token or not re.fullmatch(r"[1-9][0-9]*", str(run_id)) or str(attempt) != "1":
         return "BLOCKED_INPUT"
     rid = int(run_id)
@@ -60,14 +62,17 @@ def run(token, run_id, attempt, confirmation, client=api):
             or evidence.get("path") != WORKFLOW
             or evidence.get("event") != "workflow_dispatch"
             or evidence.get("status") != "completed" or evidence.get("conclusion") != "failure"
-            or observed.get("run_attempt") != 1 or observed.get("conclusion") != "failure"):
+            or observed.get("id") != rid or observed.get("run_attempt") != 1
+            or observed.get("status") != "completed" or observed.get("conclusion") != "failure"):
             return "BLOCKED_ATTESTATION"
         items = jobs.get("jobs", [])
         if jobs.get("total_count") != 1 or len(items) != 1:
             return "BLOCKED_JOBS"
         failed = [s.get("name") for s in items[0].get("steps", [])
                   if s.get("conclusion") == "failure"]
-        if items[0].get("name") != "isolated-failure" or failed != ["Verify real sandbox arithmetic assertion"]:
+        if (items[0].get("name") != "isolated-failure"
+            or items[0].get("conclusion") != "failure"
+            or failed != ["Verify real sandbox arithmetic assertion"]):
             return "BLOCKED_FAILURE_SCOPE"
         base = client("GET", "/branches/" + BASE, token)
         if base.get("commit", {}).get("sha") != source_sha:
@@ -81,6 +86,10 @@ def run(token, run_id, attempt, confirmation, client=api):
             return "BLOCKED_PR_LOOKUP"
         if any(p.get("head", {}).get("ref") == head for p in existing):
             return "BLOCKED_EXISTING_DRAFT_REVIEW"
+        # Never accept a stale or moved base immediately before the first write.
+        latest_base = client("GET", "/branches/" + BASE, token)
+        if latest_base.get("commit", {}).get("sha") != source_sha:
+            return "BLOCKED_BASE_CHANGED_PREWRITE"
         # Atomic single-use reservation: only the first successful create-ref may continue.
         marker = f"refs/heads/automation-approval-used/{rid}-1"
         reserved = client("POST", "/git/refs", token, {"ref": marker, "sha": source_sha})
